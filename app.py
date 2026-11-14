@@ -8,37 +8,77 @@ import database as db
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
-def sahibinden_metin_ayristir(metin):
+def sahibinden_ayristir(metin):
     sonuc = {
-        'baslik': '', 'fiyat': '', 'm2': '', 'oda': '',
+        'baslik': '', 'url': '', 'fiyat': '', 'm2': '', 'oda': '',
         'kat': '', 'il': '', 'ilce': '', 'mahalle': '',
         'islem': 'Kiralık', 'tip': 'Daire'
     }
+    metin = metin.strip()
+
+    # DURUM 1: Panoda doğrudan Sahibinden URL'si varsa URL içinden bilgileri çöz
+    if metin.startswith("http") and "sahibinden.com" in metin:
+        sonuc['url'] = metin
+        url_alt = metin.lower()
+
+        if "satilik" in url_alt:
+            sonuc['islem'] = "Satılık"
+        elif "kiralik" in url_alt:
+            sonuc['islem'] = "Kiralık"
+
+        for anahtar, deger in [('villa', 'Villa'), ('dukkan', 'Dükkan'), ('arsa', 'Arsa'), ('ofis', 'Ofis'), ('daire', 'Daire')]:
+            if anahtar in url_alt:
+                sonuc['tip'] = deger
+                break
+
+        oda_url = re.search(r'(\d+)-plus-(\d+)', url_alt)
+        if oda_url:
+            sonuc['oda'] = f"{oda_url.group(1)}+{oda_url.group(2)}"
+
+        kat_sozluk = {
+            'yuksek-giris': 'Yüksek Giriş',
+            'giris-kati': 'Giriş Kat',
+            'bahce-kati': 'Bahçe Katı',
+            'ara-kat': 'Ara Kat',
+            'cati-kati': 'Çatı Katı',
+            'en-ust-kat': 'En Üst Kat',
+            'bodrum': 'Bodrum'
+        }
+        for k_url, k_tr in kat_sozluk.items():
+            if k_url in url_alt:
+                sonuc['kat'] = k_tr
+                break
+
+        # URL slug'ından temiz başlık üretme
+        parca = re.search(r'/ilan/emlak-[a-z]+-(?:satilik|kiralik)-(.+?)-\d+/detay', url_alt)
+        if parca:
+            ham_baslik = parca.group(1).replace('-plus-', '+').replace('-', ' ')
+            sonuc['baslik'] = ham_baslik.title()
+
+        return sonuc
+
+    # DURUM 2: Sayfa içi metni (Ctrl+A -> Ctrl+C) kopyalandıysa metinden çöz
     satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
-    
-    # İşlem türü ve Emlak tipi tespiti
     alt_metin = metin.lower()
+
     if 'satılık' in alt_metin:
         sonuc['islem'] = 'Satılık'
     elif 'kiralık' in alt_metin:
         sonuc['islem'] = 'Kiralık'
-        
+
     for t in ['Villa', 'Dükkan', 'Arsa', 'Ofis', 'Daire']:
         if t.lower() in alt_metin:
             sonuc['tip'] = t
             break
 
-    # Fiyat yakalama (Örn: 25.000 TL veya 4.500.000 TL)
     fiyat_eslesme = re.search(r'(\d{1,3}(?:\.\d{3})+)\s*TL', metin)
     if fiyat_eslesme:
         sonuc['fiyat'] = fiyat_eslesme.group(1).replace('.', '')
 
-    # Oda sayısı yakalama (Örn: 2+1, 3+1, 1+1, Stüdyo)
     oda_eslesme = re.search(r'\b(\d\+\d)\b', metin)
     if oda_eslesme:
         sonuc['oda'] = oda_eslesme.group(1)
 
-    # Net m2 yakalama
     net_m2 = re.search(r'm²\s*\(Net\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
     brut_m2 = re.search(r'm²\s*\(Brüt\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
     genel_m2 = re.search(r'\b(\d{2,4})\s*m²\b', metin, re.IGNORECASE)
@@ -49,22 +89,20 @@ def sahibinden_metin_ayristir(metin):
     elif genel_m2:
         sonuc['m2'] = genel_m2.group(1)
 
-    # Bulunduğu Kat yakalama
     kat_eslesme = re.search(r'Bulunduğu Kat\s*[:\t\n\r]*\s*([^\n\r]+)', metin, re.IGNORECASE)
     if kat_eslesme:
         sonuc['kat'] = kat_eslesme.group(1).strip()
 
-    # Konum (İl / İlçe / Mahalle) yakalama
     konum_eslesme = re.search(r'([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü\s]+Mah\.?)', metin)
     if konum_eslesme:
         sonuc['il'] = konum_eslesme.group(1).strip()
         sonuc['ilce'] = konum_eslesme.group(2).strip()
         sonuc['mahalle'] = konum_eslesme.group(3).replace('Mah.', '').strip()
 
-    # Başlık tahmini (İlk anlamlı uzun satır)
-    for s in satirlar[:15]:
-        if len(s) > 15 and 'sahibinden' not in s.lower() and 'giriş yap' not in s.lower() and 'tl' not in s.lower():
-            sonuc['baslik'] = s[:80]
+    yasakli = ['sahibinden', 'giriş yap', 'hesap aç', 'ücretsiz ilan', 'bana özel', 'favorilerim']
+    for s in satirlar[:25]:
+        if 15 < len(s) < 120 and not any(y in s.lower() for y in yasakli) and 'tl' not in s.lower():
+            sonuc['baslik'] = s
             break
 
     return sonuc
@@ -145,7 +183,6 @@ class EmlakCRMApp(ctk.CTk):
         url = f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}"
         webbrowser.open(url)
 
-    # ---------------- EKRAN 1: AKILLI EŞLEŞMELER ----------------
     def ekran_eslesmeler(self):
         self.ekrani_temizle()
         baslik = ctk.CTkLabel(
@@ -217,7 +254,6 @@ class EmlakCRMApp(ctk.CTk):
                     command=lambda url=i['ilan_url']: webbrowser.open(url)
                 ).pack(side="right")
 
-    # ---------------- EKRAN 2: MÜŞTERİLER ----------------
     def ekran_musteriler(self):
         self.ekrani_temizle()
         ctk.CTkLabel(
@@ -337,25 +373,25 @@ class EmlakCRMApp(ctk.CTk):
         except ValueError:
             messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin.")
 
-    # ---------------- EKRAN 3: PORTFÖY & SAHİBİNDEN İLANLAR ----------------
     def panodan_sahibinden_doldur(self):
         try:
             pano_metni = self.clipboard_get()
         except Exception:
-            messagebox.showwarning("Pano Boş", "Panoda kopyalanmış metin bulunamadı.")
+            messagebox.showwarning("Pano Boş", "Panoda kopyalanmış metin veya link bulunamadı.")
             return
 
         if not pano_metni or len(pano_metni.strip()) < 10:
-            messagebox.showwarning("Yetersiz Veri", "Sahibinden ilan sayfasındayken Ctrl+A ve Ctrl+C yapıp tekrar deneyin.")
+            messagebox.showwarning("Yetersiz Veri", "Önce Sahibinden ilan linkini veya sayfa içeriğini (Ctrl+A, Ctrl+C) kopyalayın.")
             return
 
-        veri = sahibinden_metin_ayristir(pano_metni)
+        veri = sahibinden_ayristir(pano_metni)
         self.i_kaynak.set("Sahibinden.com")
         self.i_islem.set(veri['islem'])
         self.i_tip.set(veri['tip'])
 
         alanlar = [
             (self.i_baslik, veri['baslik']),
+            (self.i_url, veri['url']),
             (self.i_fiyat, veri['fiyat']),
             (self.i_m2, veri['m2']),
             (self.i_oda, veri['oda']),
@@ -364,12 +400,23 @@ class EmlakCRMApp(ctk.CTk):
             (self.i_ilce, veri['ilce']),
             (self.i_mahalle, veri['mahalle']),
         ]
+        doldurulan_sayisi = 0
         for widget, deger in alanlar:
             if deger:
                 widget.delete(0, "end")
                 widget.insert(0, deger)
+                doldurulan_sayisi += 1
 
-        messagebox.showinfo("Otomatik Dolduruldu", "Kopyalanan ilan bilgileri form alanlarına aktarıldı! Eksik varsa kontrol edip kaydedin.")
+        if doldurulan_sayisi == 0:
+            messagebox.showwarning(
+                "Veri Bulunamadı",
+                "Panodaki metinden ilan verisi okunamadı.\nİpucu: İlan linkini kopyaladıysanız linkin tamamını kopyaladığınızdan emin olun; tüm detaylar (fiyat, m², konum) için ise ilan sayfasındayken Ctrl+A ve Ctrl+C yapın."
+            )
+        else:
+            messagebox.showinfo(
+                "Otomatik Dolduruldu",
+                f"{doldurulan_sayisi} alan otomatik dolduruldu!\n(Not: Sadece link kopyaladıysanız Fiyat, m² ve İl/İlçe alanlarını tamamlayıp kaydedin; sayfa içinde Ctrl+A + Ctrl+C yaparsanız onlar da otomatik dolar.)"
+            )
 
     def ekran_ilanlar(self):
         self.ekrani_temizle()
@@ -382,7 +429,7 @@ class EmlakCRMApp(ctk.CTk):
         ).pack(side="left")
 
         ctk.CTkButton(
-            ust_bar, text="⚡ Kopyalanan Sahibinden Sayfasından Otomatik Doldur",
+            ust_bar, text="⚡ Kopyalanan Link / Sayfadan Otomatik Doldur",
             fg_color="#f39c12", hover_color="#d68910", text_color="black",
             font=ctk.CTkFont(weight="bold"),
             command=self.panodan_sahibinden_doldur
