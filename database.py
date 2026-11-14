@@ -76,6 +76,12 @@ def musteri_ekle(veri):
     conn.commit()
     conn.close()
 
+def musteri_sil(musteri_id):
+    conn = get_connection()
+    conn.execute("DELETE FROM musteriler WHERE id = ?", (musteri_id,))
+    conn.commit()
+    conn.close()
+
 def ilan_ekle(veri):
     conn = get_connection()
     c = conn.cursor()
@@ -91,6 +97,12 @@ def ilan_ekle(veri):
         veri['il'], veri['ilce'], veri['mahalle'],
         datetime.now().strftime("%d.%m.%Y")
     ))
+    conn.commit()
+    conn.close()
+
+def ilan_sil(ilan_id):
+    conn = get_connection()
+    conn.execute("DELETE FROM ilanlar WHERE id = ?", (ilan_id,))
     conn.commit()
     conn.close()
 

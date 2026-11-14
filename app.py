@@ -1,10 +1,73 @@
-﻿import customtkinter as ctk
-from tkinter import messagebox
+﻿import re
+import urllib.parse
 import webbrowser
+import customtkinter as ctk
+from tkinter import messagebox
 import database as db
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
+
+def sahibinden_metin_ayristir(metin):
+    sonuc = {
+        'baslik': '', 'fiyat': '', 'm2': '', 'oda': '',
+        'kat': '', 'il': '', 'ilce': '', 'mahalle': '',
+        'islem': 'Kiralık', 'tip': 'Daire'
+    }
+    satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
+    
+    # İşlem türü ve Emlak tipi tespiti
+    alt_metin = metin.lower()
+    if 'satılık' in alt_metin:
+        sonuc['islem'] = 'Satılık'
+    elif 'kiralık' in alt_metin:
+        sonuc['islem'] = 'Kiralık'
+        
+    for t in ['Villa', 'Dükkan', 'Arsa', 'Ofis', 'Daire']:
+        if t.lower() in alt_metin:
+            sonuc['tip'] = t
+            break
+
+    # Fiyat yakalama (Örn: 25.000 TL veya 4.500.000 TL)
+    fiyat_eslesme = re.search(r'(\d{1,3}(?:\.\d{3})+)\s*TL', metin)
+    if fiyat_eslesme:
+        sonuc['fiyat'] = fiyat_eslesme.group(1).replace('.', '')
+
+    # Oda sayısı yakalama (Örn: 2+1, 3+1, 1+1, Stüdyo)
+    oda_eslesme = re.search(r'\b(\d\+\d)\b', metin)
+    if oda_eslesme:
+        sonuc['oda'] = oda_eslesme.group(1)
+
+    # Net m2 yakalama
+    net_m2 = re.search(r'm²\s*\(Net\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
+    brut_m2 = re.search(r'm²\s*\(Brüt\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
+    genel_m2 = re.search(r'\b(\d{2,4})\s*m²\b', metin, re.IGNORECASE)
+    if net_m2:
+        sonuc['m2'] = net_m2.group(1)
+    elif brut_m2:
+        sonuc['m2'] = brut_m2.group(1)
+    elif genel_m2:
+        sonuc['m2'] = genel_m2.group(1)
+
+    # Bulunduğu Kat yakalama
+    kat_eslesme = re.search(r'Bulunduğu Kat\s*[:\t\n\r]*\s*([^\n\r]+)', metin, re.IGNORECASE)
+    if kat_eslesme:
+        sonuc['kat'] = kat_eslesme.group(1).strip()
+
+    # Konum (İl / İlçe / Mahalle) yakalama
+    konum_eslesme = re.search(r'([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü\s]+Mah\.?)', metin)
+    if konum_eslesme:
+        sonuc['il'] = konum_eslesme.group(1).strip()
+        sonuc['ilce'] = konum_eslesme.group(2).strip()
+        sonuc['mahalle'] = konum_eslesme.group(3).replace('Mah.', '').strip()
+
+    # Başlık tahmini (İlk anlamlı uzun satır)
+    for s in satirlar[:15]:
+        if len(s) > 15 and 'sahibinden' not in s.lower() and 'giriş yap' not in s.lower() and 'tl' not in s.lower():
+            sonuc['baslik'] = s[:80]
+            break
+
+    return sonuc
 
 class EmlakCRMApp(ctk.CTk):
     def __init__(self):
@@ -12,7 +75,7 @@ class EmlakCRMApp(ctk.CTk):
         db.init_db()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
-        self.geometry("1200x760")
+        self.geometry("1240x780")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -57,6 +120,32 @@ class EmlakCRMApp(ctk.CTk):
         for widget in self.main_frame.winfo_children():
             widget.destroy()
 
+    def whatsapp_gonder(self, musteri, ilan, puan):
+        tel = re.sub(r'\D', '', musteri['telefon'] or '')
+        if not tel:
+            messagebox.showwarning("Telefon Eksik", "Bu müşterinin telefon numarası kayıtlı değil.")
+            return
+        if tel.startswith('0'):
+            tel = '9' + tel
+        elif not tel.startswith('90'):
+            tel = '90' + tel
+
+        mesaj = (
+            f"Merhaba {musteri['isim']} {musteri['soyisim']}, Okur Emlak'tan ulaşıyorum.\n"
+            f"Aradığınız kriterlere %{puan} uyumlu yeni bir portföyümüz mevcut:\n\n"
+            f"• İlan: {ilan['baslik']}\n"
+            f"• Konum: {ilan['il']} / {ilan['ilce']} / {ilan['mahalle']}\n"
+            f"• Özellikler: {ilan['islem_turu']} {ilan['emlak_tipi']} | {ilan['oda_sayisi']} | {int(ilan['m2'])} m² | Kat: {ilan['kat']}\n"
+            f"• Fiyat: {ilan['fiyat']:,.0f} TL\n"
+        )
+        if ilan['ilan_url']:
+            mesaj += f"• İlan Linki: {ilan['ilan_url']}\n"
+        mesaj += "\nDilerseniz detayları konuşabilir veya yer gösterimi planlayabiliriz."
+
+        url = f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}"
+        webbrowser.open(url)
+
+    # ---------------- EKRAN 1: AKILLI EŞLEŞMELER ----------------
     def ekran_eslesmeler(self):
         self.ekrani_temizle()
         baslik = ctk.CTkLabel(
@@ -112,12 +201,23 @@ class EmlakCRMApp(ctk.CTk):
                 anchor="w", padx=15, pady=(0, 10)
             )
 
+            buton_satiri = ctk.CTkFrame(kart, fg_color="transparent")
+            buton_satiri.pack(fill="x", padx=15, pady=(0, 10))
+
+            ctk.CTkButton(
+                buton_satiri, text="WhatsApp'tan Gönder", width=180, height=30,
+                fg_color="#25D366", hover_color="#1da851", text_color="black",
+                font=ctk.CTkFont(weight="bold"),
+                command=lambda mus=m, iln=i, p=puan: self.whatsapp_gonder(mus, iln, p)
+            ).pack(side="right", padx=(10, 0))
+
             if i['ilan_url']:
                 ctk.CTkButton(
-                    kart, text="İlan Linkini Tarayıcıda Aç", width=180, height=28,
+                    buton_satiri, text="İlan Linkini Aç", width=140, height=30,
                     command=lambda url=i['ilan_url']: webbrowser.open(url)
-                ).pack(anchor="e", padx=15, pady=(0, 10))
+                ).pack(side="right")
 
+    # ---------------- EKRAN 2: MÜŞTERİLER ----------------
     def ekran_musteriler(self):
         self.ekrani_temizle()
         ctk.CTkLabel(
@@ -194,12 +294,20 @@ class EmlakCRMApp(ctk.CTk):
             satir.pack(fill="x", padx=5, pady=4)
             bilgi = (
                 f"{m['isim']} {m['soyisim']} ({m['telefon']})  |  "
-                f"Aradığı: {m['islem_turu']} {m['emlak_tipi']} ({m['oda_sayisi']})  |  "
-                f"Konum: {m['il']}/{m['ilce']}/{m['mahalle']}  |  "
-                f"Bütçe: {m['min_fiyat']:,.0f} - {m['max_fiyat']:,.0f} TL  |  "
-                f"m²: {int(m['min_m2'])}-{int(m['max_m2'])} | Kat: {m['istenen_kat']}"
+                f"{m['islem_turu']} {m['emlak_tipi']} ({m['oda_sayisi']})  |  "
+                f"{m['il']}/{m['ilce']}/{m['mahalle']}  |  "
+                f"{m['min_fiyat']:,.0f}-{m['max_fiyat']:,.0f} TL  |  "
+                f"{int(m['min_m2'])}-{int(m['max_m2'])} m² | Kat: {m['istenen_kat']}"
             )
-            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(anchor="w", padx=12, pady=8)
+            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(side="left", padx=12, pady=8)
+            ctk.CTkButton(
+                satir, text="Sil", width=55, height=26, fg_color="#c0392b", hover_color="#962d22",
+                command=lambda mid=m['id']: self.musteri_sil_aksiyon(mid)
+            ).pack(side="right", padx=10, pady=6)
+
+    def musteri_sil_aksiyon(self, mid):
+        db.musteri_sil(mid)
+        self.ekran_musteriler()
 
     def musteri_kaydet_aksiyon(self):
         if not self.m_isim.get().strip() or not self.m_soyisim.get().strip():
@@ -227,14 +335,58 @@ class EmlakCRMApp(ctk.CTk):
             messagebox.showinfo("Başarılı", "Müşteri kaydedildi ve eşleştirme motoru güncellendi!")
             self.ekran_musteriler()
         except ValueError:
-            messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin (nokta/virgül kullanmadan).")
+            messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin.")
+
+    # ---------------- EKRAN 3: PORTFÖY & SAHİBİNDEN İLANLAR ----------------
+    def panodan_sahibinden_doldur(self):
+        try:
+            pano_metni = self.clipboard_get()
+        except Exception:
+            messagebox.showwarning("Pano Boş", "Panoda kopyalanmış metin bulunamadı.")
+            return
+
+        if not pano_metni or len(pano_metni.strip()) < 10:
+            messagebox.showwarning("Yetersiz Veri", "Sahibinden ilan sayfasındayken Ctrl+A ve Ctrl+C yapıp tekrar deneyin.")
+            return
+
+        veri = sahibinden_metin_ayristir(pano_metni)
+        self.i_kaynak.set("Sahibinden.com")
+        self.i_islem.set(veri['islem'])
+        self.i_tip.set(veri['tip'])
+
+        alanlar = [
+            (self.i_baslik, veri['baslik']),
+            (self.i_fiyat, veri['fiyat']),
+            (self.i_m2, veri['m2']),
+            (self.i_oda, veri['oda']),
+            (self.i_kat, veri['kat']),
+            (self.i_il, veri['il']),
+            (self.i_ilce, veri['ilce']),
+            (self.i_mahalle, veri['mahalle']),
+        ]
+        for widget, deger in alanlar:
+            if deger:
+                widget.delete(0, "end")
+                widget.insert(0, deger)
+
+        messagebox.showinfo("Otomatik Dolduruldu", "Kopyalanan ilan bilgileri form alanlarına aktarıldı! Eksik varsa kontrol edip kaydedin.")
 
     def ekran_ilanlar(self):
         self.ekrani_temizle()
+        ust_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        ust_bar.pack(fill="x", padx=20, pady=(15, 10))
+
         ctk.CTkLabel(
-            self.main_frame, text="Portföy veya Sahibinden İlanı Ekle",
+            ust_bar, text="Portföy veya Sahibinden İlanı Ekle",
             font=ctk.CTkFont(size=20, weight="bold")
-        ).pack(anchor="w", padx=20, pady=(15, 10))
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            ust_bar, text="⚡ Kopyalanan Sahibinden Sayfasından Otomatik Doldur",
+            fg_color="#f39c12", hover_color="#d68910", text_color="black",
+            font=ctk.CTkFont(weight="bold"),
+            command=self.panodan_sahibinden_doldur
+        ).pack(side="right")
 
         form = ctk.CTkFrame(self.main_frame)
         form.pack(fill="x", padx=20, pady=5)
@@ -298,9 +450,17 @@ class EmlakCRMApp(ctk.CTk):
                 f"[{i['kaynak']}] {i['baslik']}  |  "
                 f"{i['islem_turu']} {i['emlak_tipi']} ({i['oda_sayisi']})  |  "
                 f"{i['il']}/{i['ilce']}/{i['mahalle']}  |  "
-                f"{int(i['m2'])} m² | Kat: {i['kat']} | Fiyat: {i['fiyat']:,.0f} TL"
+                f"{int(i['m2'])} m² | Kat: {i['kat']} | {i['fiyat']:,.0f} TL"
             )
-            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(anchor="w", padx=12, pady=8)
+            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(side="left", padx=12, pady=8)
+            ctk.CTkButton(
+                satir, text="Sil", width=55, height=26, fg_color="#c0392b", hover_color="#962d22",
+                command=lambda iid=i['id']: self.ilan_sil_aksiyon(iid)
+            ).pack(side="right", padx=10, pady=6)
+
+    def ilan_sil_aksiyon(self, iid):
+        db.ilan_sil(iid)
+        self.ekran_ilanlar()
 
     def ilan_kaydet_aksiyon(self):
         if not self.i_baslik.get().strip() or not self.i_fiyat.get().strip():
