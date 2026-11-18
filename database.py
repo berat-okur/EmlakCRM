@@ -33,6 +33,10 @@ def init_db():
             tapu_istegi TEXT DEFAULT 'Fark Etmez',
             asansor_istegi TEXT DEFAULT 'Fark Etmez',
             otopark_istegi TEXT DEFAULT 'Fark Etmez',
+            durum TEXT DEFAULT 'Aktif',
+            randevu_tarih TEXT DEFAULT '',
+            randevu_saat TEXT DEFAULT '',
+            randevu_not TEXT DEFAULT '',
             notlar TEXT,
             kayit_tarihi TEXT
         )
@@ -71,7 +75,6 @@ def init_db():
         )
     ''')
 
-    # Eski veritabanı varsa eksik sütunları otomatik ekle
     yeni_ilan_sutunlari = [
         ("ilan_no", "TEXT"), ("brut_m2", "REAL DEFAULT 0"), ("bulundugu_kat", "TEXT"),
         ("kat_sayisi", "TEXT"), ("bina_yasi", "TEXT"), ("isitma", "TEXT"),
@@ -88,7 +91,11 @@ def init_db():
         ("kredi_istegi", "TEXT DEFAULT 'Fark Etmez'"),
         ("tapu_istegi", "TEXT DEFAULT 'Fark Etmez'"),
         ("asansor_istegi", "TEXT DEFAULT 'Fark Etmez'"),
-        ("otopark_istegi", "TEXT DEFAULT 'Fark Etmez'")
+        ("otopark_istegi", "TEXT DEFAULT 'Fark Etmez'"),
+        ("durum", "TEXT DEFAULT 'Aktif'"),
+        ("randevu_tarih", "TEXT DEFAULT ''"),
+        ("randevu_saat", "TEXT DEFAULT ''"),
+        ("randevu_not", "TEXT DEFAULT ''")
     ]
     mevcut_musteri_sutunlari = [row[1] for row in c.execute("PRAGMA table_info(musteriler)").fetchall()]
     for col, col_type in yeni_musteri_sutunlari:
@@ -106,8 +113,9 @@ def musteri_ekle(veri):
             isim, soyisim, telefon, islem_turu, emlak_tipi, oda_sayisi,
             min_m2, max_m2, istenen_kat, min_fiyat, max_fiyat,
             il, ilce, mahalle, kredi_istegi, tapu_istegi,
-            asansor_istegi, otopark_istegi, notlar, kayit_tarihi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            asansor_istegi, otopark_istegi, durum, randevu_tarih,
+            randevu_saat, randevu_not, notlar, kayit_tarihi
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
         veri['isim'], veri['soyisim'], veri['telefon'],
         veri['islem_turu'], veri['emlak_tipi'], veri['oda_sayisi'],
@@ -118,8 +126,22 @@ def musteri_ekle(veri):
         veri.get('tapu_istegi', 'Fark Etmez'),
         veri.get('asansor_istegi', 'Fark Etmez'),
         veri.get('otopark_istegi', 'Fark Etmez'),
+        veri.get('durum', 'Aktif'),
+        veri.get('randevu_tarih', ''),
+        veri.get('randevu_saat', ''),
+        veri.get('randevu_not', ''),
         veri['notlar'], datetime.now().strftime("%d.%m.%Y")
     ))
+    conn.commit()
+    conn.close()
+
+def musteri_surec_guncelle(musteri_id, durum, r_tarih, r_saat, r_not):
+    conn = get_connection()
+    conn.execute('''
+        UPDATE musteriler
+        SET durum = ?, randevu_tarih = ?, randevu_saat = ?, randevu_not = ?
+        WHERE id = ?
+    ''', (durum, r_tarih, r_saat, r_not, musteri_id))
     conn.commit()
     conn.close()
 
@@ -169,6 +191,17 @@ def tum_musterileri_getir():
     conn.close()
     return [dict(r) for r in rows]
 
+def randevulu_musterileri_getir():
+    conn = get_connection()
+    rows = conn.execute('''
+        SELECT * FROM musteriler
+        WHERE (randevu_tarih IS NOT NULL AND TRIM(randevu_tarih) != '')
+           OR durum IN ('Yer Gösterildi', 'Kapora Alındı')
+        ORDER BY randevu_tarih ASC, randevu_saat ASC, id DESC
+    ''').fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
 def tum_ilanlari_getir():
     conn = get_connection()
     rows = conn.execute("SELECT * FROM ilanlar ORDER BY id DESC").fetchall()
@@ -181,13 +214,16 @@ def eslesmeleri_hesapla():
     eslesmeler = []
 
     for m in musteriler:
+        # Kapora alınan veya pasif müşterileri eşleşme listesinden hariç tut
+        if (m.get('durum') or 'Aktif') in ('Kapora Alındı', 'Tamamlandı', 'Pasif'):
+            continue
+
         for i in ilanlar:
             if m['islem_turu'].lower() != i['islem_turu'].lower():
                 continue
             if m['emlak_tipi'].lower() != i['emlak_tipi'].lower():
                 continue
 
-            # Zorunlu filtreler (Müşteri özellikle istiyorsa)
             if m.get('kredi_istegi') == 'Evet' and (i.get('krediye_uygun') or '').lower() == 'hayır':
                 continue
             if m.get('asansor_istegi') == 'Evet' and (i.get('asansor') or '').lower() == 'yok':

@@ -3,6 +3,7 @@ import textwrap
 import threading
 import urllib.parse
 import webbrowser
+from datetime import datetime
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
@@ -12,18 +13,25 @@ import api_server
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
+DURUM_LISTESI = ["Aktif", "Yer Gösterildi", "Kapora Alındı", "Tamamlandı", "Pasif"]
+DURUM_RENKLERI = {
+    "Aktif": "#2563eb",
+    "Yer Gösterildi": "#d97706",
+    "Kapora Alındı": "#16a34a",
+    "Tamamlandı": "#0d9488",
+    "Pasif": "#52525b"
+}
+
 class IzgaraTablo(ctk.CTkFrame):
     """Hem yatay hem dikey kaydırmalı, belirgin ızgara çizgili ve otomatik satır kaydırmalı tablo."""
     def __init__(self, master, sutunlar, **kwargs):
         super().__init__(master, fg_color="#18181b", border_width=1, border_color="#52525b", **kwargs)
-        self.sutunlar = sutunlar  # [(baslik, genislik_px, sarma_karakteri, hizalama), ...]
+        self.sutunlar = sutunlar
         self.secili_id = None
         self.secili_satir_cercevesi = None
+        self.secim_callback = None
         self.cift_tikla_callback = None
 
-        self.toplam_genislik = sum(s[1] for s in self.sutunlar) + len(self.sutunlar)
-
-        # Canvas + Yatay ve Dikey Scrollbar
         self.canvas = tk.Canvas(self, bg="#18181b", highlightthickness=0)
         self.v_scroll = ctk.CTkScrollbar(self, orientation="vertical", command=self.canvas.yview)
         self.h_scroll = ctk.CTkScrollbar(self, orientation="horizontal", command=self.canvas.xview)
@@ -38,7 +46,6 @@ class IzgaraTablo(ctk.CTkFrame):
 
         self.ic_cerceve.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
 
-        # Başlık Satırı (Kompakt 34px yükseklik)
         baslik_satiri = ctk.CTkFrame(self.ic_cerceve, fg_color="#1f538d", height=34, corner_radius=0)
         baslik_satiri.pack(fill="x")
         baslik_satiri.pack_propagate(False)
@@ -58,7 +65,7 @@ class IzgaraTablo(ctk.CTkFrame):
 
         ctk.CTkFrame(self.ic_cerceve, height=1, fg_color="#71717a", corner_radius=0).pack(fill="x")
 
-    def satir_ekle(self, kayit_id, degerler, satir_index):
+    def satir_ekle(self, kayit_id, degerler, satir_index, rozet_sutun=None):
         arka_plan = "#222226" if satir_index % 2 == 0 else "#2a2a32"
         satir_cerceve = ctk.CTkFrame(self.ic_cerceve, fg_color=arka_plan, corner_radius=0)
         satir_cerceve.pack(fill="x")
@@ -81,6 +88,8 @@ class IzgaraTablo(ctk.CTkFrame):
             self.secili_id = kayit_id
             self.secili_satir_cercevesi = satir_cerceve
             satir_cerceve.configure(fg_color="#1e3a5f")
+            if self.secim_callback:
+                self.secim_callback(kayit_id)
 
         def cift_tikla(event=None):
             secim_yap()
@@ -97,11 +106,19 @@ class IzgaraTablo(ctk.CTkFrame):
             hucre.pack(side="left", fill="y")
             hucre.pack_propagate(False)
 
-            lbl = ctk.CTkLabel(
-                hucre, text=metin, font=ctk.CTkFont(size=12),
-                text_color="#f4f4f5", anchor=hiza, justify="left"
-            )
-            lbl.pack(fill="both", expand=True, padx=6, pady=3)
+            if rozet_sutun is not None and idx == rozet_sutun:
+                rozet_renk = DURUM_RENKLERI.get(metin, "#3f3f46")
+                lbl = ctk.CTkLabel(
+                    hucre, text=metin, font=ctk.CTkFont(size=11, weight="bold"),
+                    text_color="#ffffff", fg_color=rozet_renk, corner_radius=6
+                )
+                lbl.pack(expand=True, padx=6, pady=6, fill="x")
+            else:
+                lbl = ctk.CTkLabel(
+                    hucre, text=metin, font=ctk.CTkFont(size=12),
+                    text_color="#f4f4f5", anchor=hiza, justify="left"
+                )
+                lbl.pack(fill="both", expand=True, padx=6, pady=3)
 
             hucre.bind("<Button-1>", secim_yap)
             hucre.bind("<Double-Button-1>", cift_tikla)
@@ -121,14 +138,14 @@ class EmlakCRMApp(ctk.CTk):
         threading.Thread(target=api_server.start_api, daemon=True).start()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
-        self.geometry("1420x840")
+        self.geometry("1440x860")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        self.sidebar = ctk.CTkFrame(self, width=210, corner_radius=0)
+        self.sidebar = ctk.CTkFrame(self, width=220, corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="nsew")
-        self.sidebar.grid_rowconfigure(5, weight=1)
+        self.sidebar.grid_rowconfigure(6, weight=1)
 
         self.logo_label = ctk.CTkLabel(
             self.sidebar, text="OKUR EMLAK\nCRM SİSTEMİ",
@@ -141,21 +158,29 @@ class EmlakCRMApp(ctk.CTk):
             font=ctk.CTkFont(size=14, weight="bold"),
             command=self.ekran_eslesmeler
         )
-        self.btn_eslesmeler.grid(row=1, column=0, padx=16, pady=10, sticky="ew")
+        self.btn_eslesmeler.grid(row=1, column=0, padx=16, pady=8, sticky="ew")
+
+        self.btn_randevular = ctk.CTkButton(
+            self.sidebar, text="Randevular & Süreç", height=40,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            fg_color="#d97706", hover_color="#b45309",
+            command=self.ekran_randevular
+        )
+        self.btn_randevular.grid(row=2, column=0, padx=16, pady=8, sticky="ew")
 
         self.btn_musteriler = ctk.CTkButton(
             self.sidebar, text="Müşteriler & Talep Ekle", height=40,
             font=ctk.CTkFont(size=14),
             command=self.ekran_musteriler
         )
-        self.btn_musteriler.grid(row=2, column=0, padx=16, pady=10, sticky="ew")
+        self.btn_musteriler.grid(row=3, column=0, padx=16, pady=8, sticky="ew")
 
         self.btn_ilanlar = ctk.CTkButton(
             self.sidebar, text="Portföy & Sahibinden İlan", height=40,
             font=ctk.CTkFont(size=14),
             command=self.ekran_ilanlar
         )
-        self.btn_ilanlar.grid(row=3, column=0, padx=16, pady=10, sticky="ew")
+        self.btn_ilanlar.grid(row=4, column=0, padx=16, pady=8, sticky="ew")
 
         self.main_frame = ctk.CTkFrame(self, corner_radius=10)
         self.main_frame.grid(row=0, column=1, padx=16, pady=16, sticky="nsew")
@@ -193,6 +218,25 @@ class EmlakCRMApp(ctk.CTk):
 
         webbrowser.open(f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}")
 
+    def whatsapp_randevu_hatirlat(self, musteri):
+        tel = re.sub(r'\D', '', musteri['telefon'] or '')
+        if not tel:
+            messagebox.showwarning("Telefon Eksik", "Bu müşterinin telefon numarası kayıtlı değil.")
+            return
+        if tel.startswith('0'):
+            tel = '9' + tel
+        elif not tel.startswith('90'):
+            tel = '90' + tel
+
+        mesaj = (
+            f"Merhaba {musteri['isim']} {musteri['soyisim']}, Okur Emlak'tan ulaşıyorum.\n"
+            f"{musteri.get('randevu_tarih') or ''} tarihindeki saat {musteri.get('randevu_saat') or ''} yer gösterimi randevumuzu hatırlatmak isteriz.\n"
+        )
+        if musteri.get('randevu_not'):
+            mesaj += f"Not: {musteri['randevu_not']}\n"
+        mesaj += "Görüşmek üzere, iyi günler dileriz."
+        webbrowser.open(f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}")
+
     # ---------------- EKRAN 1: AKILLI EŞLEŞMELER ----------------
     def ekran_eslesmeler(self):
         self.ekrani_temizle()
@@ -209,7 +253,7 @@ class EmlakCRMApp(ctk.CTk):
         if not eslesmeler:
             ctk.CTkLabel(
                 liste_alani,
-                text="Henüz eşleşme bulunamadı.\nSol menüden müşteri talebi ve ilan ekleyerek eşleşmeleri anında görebilirsiniz.",
+                text="Henüz eşleşme bulunamadı.\nSol menüden aktif müşteri talebi ve ilan ekleyerek eşleşmeleri anında görebilirsiniz.",
                 font=ctk.CTkFont(size=15), text_color="gray"
             ).pack(pady=60)
             return
@@ -226,10 +270,11 @@ class EmlakCRMApp(ctk.CTk):
             ust_satir = ctk.CTkFrame(kart, fg_color="transparent")
             ust_satir.pack(fill="x", padx=15, pady=(10, 5))
 
+            durum_str = m.get('durum') or 'Aktif'
             ctk.CTkLabel(
                 ust_satir,
-                text=f"%{puan} UYUM  |  Müşteri: {m['isim']} {m['soyisim']} ({m['telefon'] or 'Tel Yok'})",
-                font=ctk.CTkFont(size=16, weight="bold"), text_color="#4ea8de"
+                text=f"%{puan} UYUM  |  Müşteri: {m['isim']} {m['soyisim']} ({m['telefon'] or 'Tel Yok'})  [{durum_str}]",
+                font=ctk.CTkFont(size=15, weight="bold"), text_color="#4ea8de"
             ).pack(side="left")
 
             ctk.CTkLabel(
@@ -266,11 +311,147 @@ class EmlakCRMApp(ctk.CTk):
                     command=lambda url=i['ilan_url']: webbrowser.open(url)
                 ).pack(side="right")
 
-    # ---------------- EKRAN 2: MÜŞTERİLER (IZGARA TABLO) ----------------
+    # ---------------- EKRAN 2: RANDEVULAR & SÜREÇ TAKİBİ ----------------
+    def ekran_randevular(self):
+        self.ekrani_temizle()
+        tum_musteriler = db.tum_musterileri_getir()
+
+        ctk.CTkLabel(
+            self.main_frame, text="Müşteri Süreç Özeti & Randevu Takvimi",
+            font=ctk.CTkFont(size=22, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(15, 10))
+
+        # Üst Özet Kartları
+        kart_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        kart_bar.pack(fill="x", padx=20, pady=(0, 12))
+
+        sayaclar = {d: 0 for d in DURUM_LISTESI}
+        for m in tum_musteriler:
+            d = m.get('durum') or 'Aktif'
+            sayaclar[d] = sayaclar.get(d, 0) + 1
+
+        for idx, durum_adi in enumerate(["Aktif", "Yer Gösterildi", "Kapora Alındı", "Tamamlandı"]):
+            k = ctk.CTkFrame(kart_bar, fg_color=DURUM_RENKLERI[durum_adi], corner_radius=8)
+            k.grid(row=0, column=idx, padx=6, sticky="ew")
+            ctk.CTkLabel(k, text=durum_adi.upper(), font=ctk.CTkFont(size=12, weight="bold"), text_color="#fff").pack(pady=(8, 0))
+            ctk.CTkLabel(k, text=str(sayaclar.get(durum_adi, 0)), font=ctk.CTkFont(size=24, weight="bold"), text_color="#fff").pack(pady=(0, 8))
+            kart_bar.grid_columnconfigure(idx, weight=1)
+
+        # Hızlı Randevu & Durum Güncelleme Paneli
+        panel = ctk.CTkFrame(self.main_frame)
+        panel.pack(fill="x", padx=20, pady=6)
+
+        self.r_musteri_map = {f"#{m['id']} - {m['isim']} {m['soyisim']} ({m['telefon'] or 'Tel Yok'})": m for m in tum_musteriler}
+        secenekler = list(self.r_musteri_map.keys()) or ["Kayıtlı Müşteri Yok"]
+
+        self.r_secim = ctk.CTkOptionMenu(panel, values=secenekler, width=280, command=self.randevu_secim_degisti)
+        self.r_secim.grid(row=0, column=0, padx=6, pady=8, sticky="ew")
+
+        self.r_durum = ctk.CTkOptionMenu(panel, values=DURUM_LISTESI, width=150)
+        self.r_durum.grid(row=0, column=1, padx=6, pady=8, sticky="ew")
+
+        self.r_tarih = ctk.CTkEntry(panel, placeholder_text="Tarih (Örn: 20.11.2026)", width=150)
+        self.r_tarih.grid(row=0, column=2, padx=6, pady=8, sticky="ew")
+
+        self.r_saat = ctk.CTkEntry(panel, placeholder_text="Saat (Örn: 14:30)", width=110)
+        self.r_saat.grid(row=0, column=3, padx=6, pady=8, sticky="ew")
+
+        self.r_not = ctk.CTkEntry(panel, placeholder_text="Randevu Yeri / İlan Notu...")
+        self.r_not.grid(row=1, column=0, columnspan=3, padx=6, pady=(0, 8), sticky="ew")
+
+        ctk.CTkButton(
+            panel, text="Durumu & Randevuyu Kaydet", fg_color="#1f8b4c", hover_color="#166938",
+            command=self.randevu_kaydet_aksiyon
+        ).grid(row=1, column=3, padx=6, pady=(0, 8), sticky="ew")
+
+        for c in range(4):
+            panel.grid_columnconfigure(c, weight=1)
+
+        # Randevu & Süreç Tablosu
+        tablo_ust = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        tablo_ust.pack(fill="x", padx=20, pady=(12, 4))
+
+        ctk.CTkLabel(
+            tablo_ust, text="Planlanan Randevular & Aktif Süreçler",
+            font=ctk.CTkFont(size=17, weight="bold")
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            tablo_ust, text="WhatsApp Randevu Hatırlat", width=200, height=28,
+            fg_color="#25D366", hover_color="#1da851", text_color="black",
+            font=ctk.CTkFont(weight="bold"),
+            command=self.secili_randevu_whatsapp
+        ).pack(side="right")
+
+        sutunlar = [
+            ("ID", 45, None, "center"),
+            ("Durum", 130, None, "center"),
+            ("Randevu Tarihi", 115, None, "center"),
+            ("Saat", 75, None, "center"),
+            ("Müşteri Ad Soyad", 160, 22, "w"),
+            ("Telefon", 115, None, "center"),
+            ("Aradığı Kriter", 200, 28, "w"),
+            ("Randevu / Görüşme Notu", 280, 38, "w")
+        ]
+        self.randevu_tablo = IzgaraTablo(self.main_frame, sutunlar=sutunlar)
+        self.randevu_tablo.pack(fill="both", expand=True, padx=20, pady=(0, 12))
+
+        self.randevu_kayitlari = {}
+        for idx, m in enumerate(db.randevulu_musterileri_getir()):
+            kriter = f"{m['islem_turu']} {m['emlak_tipi']} | {m['oda_sayisi']} | {m['ilce']}/{m['mahalle']}".strip(" /|")
+            self.randevu_tablo.satir_ekle(m['id'], [
+                m['id'],
+                m.get('durum') or 'Aktif',
+                m.get('randevu_tarih') or '-',
+                m.get('randevu_saat') or '-',
+                f"{m['isim']} {m['soyisim']}",
+                m['telefon'] or '-',
+                kriter,
+                m.get('randevu_not') or m.get('notlar') or '-'
+            ], idx, rozet_sutun=1)
+            self.randevu_kayitlari[m['id']] = m
+
+        if tum_musteriler:
+            self.randevu_secim_degisti(secenekler[0])
+
+    def randevu_secim_degisti(self, secim_metni):
+        m = self.r_musteri_map.get(secim_metni)
+        if not m:
+            return
+        self.r_durum.set(m.get('durum') or 'Aktif')
+        self.r_tarih.delete(0, "end")
+        self.r_tarih.insert(0, m.get('randevu_tarih') or '')
+        self.r_saat.delete(0, "end")
+        self.r_saat.insert(0, m.get('randevu_saat') or '')
+        self.r_not.delete(0, "end")
+        self.r_not.insert(0, m.get('randevu_not') or '')
+
+    def randevu_kaydet_aksiyon(self):
+        m = self.r_musteri_map.get(self.r_secim.get())
+        if not m:
+            messagebox.showwarning("Müşteri Yok", "Önce Müşteriler sekmesinden bir müşteri ekleyin.")
+            return
+        db.musteri_surec_guncelle(
+            m['id'],
+            self.r_durum.get(),
+            self.r_tarih.get().strip(),
+            self.r_saat.get().strip(),
+            self.r_not.get().strip()
+        )
+        self.ekran_randevular()
+
+    def secili_randevu_whatsapp(self):
+        mid = self.randevu_tablo.secili_id
+        if not mid or mid not in self.randevu_kayitlari:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan hatırlatma göndermek istediğiniz satıra tıklayın.")
+            return
+        self.whatsapp_randevu_hatirlat(self.randevu_kayitlari[mid])
+
+    # ---------------- EKRAN 3: MÜŞTERİLER (DURUM + RANDEVU + IZGARA TABLO) ----------------
     def ekran_musteriler(self):
         self.ekrani_temizle()
         ctk.CTkLabel(
-            self.main_frame, text="Yeni Müşteri Talebi Ekle",
+            self.main_frame, text="Yeni Müşteri Talebi & Randevu Ekle",
             font=ctk.CTkFont(size=20, weight="bold")
         ).pack(anchor="w", padx=20, pady=(12, 6))
 
@@ -278,72 +459,82 @@ class EmlakCRMApp(ctk.CTk):
         form.pack(fill="x", padx=20, pady=4)
 
         self.m_isim = ctk.CTkEntry(form, placeholder_text="İsim")
-        self.m_isim.grid(row=0, column=0, padx=5, pady=5, sticky="ew")
+        self.m_isim.grid(row=0, column=0, padx=5, pady=4, sticky="ew")
 
         self.m_soyisim = ctk.CTkEntry(form, placeholder_text="Soyisim")
-        self.m_soyisim.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
+        self.m_soyisim.grid(row=0, column=1, padx=5, pady=4, sticky="ew")
 
         self.m_tel = ctk.CTkEntry(form, placeholder_text="Telefon (05XX...)")
-        self.m_tel.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
+        self.m_tel.grid(row=0, column=2, padx=5, pady=4, sticky="ew")
 
         self.m_islem = ctk.CTkOptionMenu(form, values=["Satılık", "Kiralık"])
-        self.m_islem.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
+        self.m_islem.grid(row=0, column=3, padx=5, pady=4, sticky="ew")
 
         self.m_tip = ctk.CTkOptionMenu(form, values=["Daire", "Villa", "Dükkan", "Arsa", "Ofis"])
-        self.m_tip.grid(row=1, column=0, padx=5, pady=5, sticky="ew")
+        self.m_tip.grid(row=1, column=0, padx=5, pady=4, sticky="ew")
 
         self.m_oda = ctk.CTkEntry(form, placeholder_text="Oda (Örn: 3+1)")
-        self.m_oda.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
+        self.m_oda.grid(row=1, column=1, padx=5, pady=4, sticky="ew")
 
         self.m_min_m2 = ctk.CTkEntry(form, placeholder_text="Min Net m²")
-        self.m_min_m2.grid(row=1, column=2, padx=5, pady=5, sticky="ew")
+        self.m_min_m2.grid(row=1, column=2, padx=5, pady=4, sticky="ew")
 
         self.m_max_m2 = ctk.CTkEntry(form, placeholder_text="Max Net m²")
-        self.m_max_m2.grid(row=1, column=3, padx=5, pady=5, sticky="ew")
+        self.m_max_m2.grid(row=1, column=3, padx=5, pady=4, sticky="ew")
 
         self.m_kat = ctk.CTkEntry(form, placeholder_text="İstenen Kat (Örn: 1, 2, Ara)")
-        self.m_kat.grid(row=2, column=0, padx=5, pady=5, sticky="ew")
+        self.m_kat.grid(row=2, column=0, padx=5, pady=4, sticky="ew")
 
         self.m_min_fiyat = ctk.CTkEntry(form, placeholder_text="Min Fiyat TL")
-        self.m_min_fiyat.grid(row=2, column=1, padx=5, pady=5, sticky="ew")
+        self.m_min_fiyat.grid(row=2, column=1, padx=5, pady=4, sticky="ew")
 
         self.m_max_fiyat = ctk.CTkEntry(form, placeholder_text="Max Fiyat TL")
-        self.m_max_fiyat.grid(row=2, column=2, padx=5, pady=5, sticky="ew")
+        self.m_max_fiyat.grid(row=2, column=2, padx=5, pady=4, sticky="ew")
 
         self.m_il = ctk.CTkEntry(form, placeholder_text="İl (Örn: İstanbul)")
-        self.m_il.grid(row=2, column=3, padx=5, pady=5, sticky="ew")
+        self.m_il.grid(row=2, column=3, padx=5, pady=4, sticky="ew")
 
         self.m_ilce = ctk.CTkEntry(form, placeholder_text="İlçe (Örn: Bahçelievler)")
-        self.m_ilce.grid(row=3, column=0, padx=5, pady=5, sticky="ew")
+        self.m_ilce.grid(row=3, column=0, padx=5, pady=4, sticky="ew")
 
         self.m_mahalle = ctk.CTkEntry(form, placeholder_text="Mahalle")
-        self.m_mahalle.grid(row=3, column=1, padx=5, pady=5, sticky="ew")
+        self.m_mahalle.grid(row=3, column=1, padx=5, pady=4, sticky="ew")
 
         self.m_kredi = ctk.CTkOptionMenu(form, values=["Kredi: Fark Etmez", "Kredi: Evet", "Kredi: Hayır"])
-        self.m_kredi.grid(row=3, column=2, padx=5, pady=5, sticky="ew")
+        self.m_kredi.grid(row=3, column=2, padx=5, pady=4, sticky="ew")
 
         self.m_tapu = ctk.CTkOptionMenu(form, values=["Tapu: Fark Etmez", "Kat Mülkiyetli", "Kat İrtifaklı", "Hisseli Tapu"])
-        self.m_tapu.grid(row=3, column=3, padx=5, pady=5, sticky="ew")
+        self.m_tapu.grid(row=3, column=3, padx=5, pady=4, sticky="ew")
 
         self.m_asansor = ctk.CTkOptionMenu(form, values=["Asansör: Fark Etmez", "Asansör: Evet"])
-        self.m_asansor.grid(row=4, column=0, padx=5, pady=5, sticky="ew")
+        self.m_asansor.grid(row=4, column=0, padx=5, pady=4, sticky="ew")
 
         self.m_otopark = ctk.CTkOptionMenu(form, values=["Otopark: Fark Etmez", "Otopark: Evet"])
-        self.m_otopark.grid(row=4, column=1, padx=5, pady=5, sticky="ew")
+        self.m_otopark.grid(row=4, column=1, padx=5, pady=4, sticky="ew")
 
-        self.m_not = ctk.CTkEntry(form, placeholder_text="Özel Notlar...")
-        self.m_not.grid(row=4, column=2, padx=5, pady=5, sticky="ew")
+        self.m_durum = ctk.CTkOptionMenu(form, values=DURUM_LISTESI)
+        self.m_durum.grid(row=4, column=2, padx=5, pady=4, sticky="ew")
+
+        self.m_randevu_tarih = ctk.CTkEntry(form, placeholder_text="Randevu Tarihi (GG.AA.YYYY)")
+        self.m_randevu_tarih.grid(row=4, column=3, padx=5, pady=4, sticky="ew")
+
+        self.m_randevu_saat = ctk.CTkEntry(form, placeholder_text="Randevu Saati (Örn: 15:00)")
+        self.m_randevu_saat.grid(row=5, column=0, padx=5, pady=4, sticky="ew")
+
+        self.m_not = ctk.CTkEntry(form, placeholder_text="Özel Notlar / Randevu Detayı...")
+        self.m_not.grid(row=5, column=1, columnspan=2, padx=5, pady=4, sticky="ew")
 
         ctk.CTkButton(
             form, text="Müşteriyi Kaydet", fg_color="#1f8b4c", hover_color="#166938",
             command=self.musteri_kaydet_aksiyon
-        ).grid(row=4, column=3, padx=5, pady=5, sticky="ew")
+        ).grid(row=5, column=3, padx=5, pady=4, sticky="ew")
 
         for col in range(4):
             form.grid_columnconfigure(col, weight=1)
 
+        # Hızlı Durum Değiştirme & Silme Barı
         tablo_ust = ctk.CTkFrame(self.main_frame, fg_color="transparent")
-        tablo_ust.pack(fill="x", padx=20, pady=(12, 4))
+        tablo_ust.pack(fill="x", padx=20, pady=(10, 4))
 
         ctk.CTkLabel(
             tablo_ust, text="Kayıtlı Müşteri Talepleri",
@@ -351,13 +542,24 @@ class EmlakCRMApp(ctk.CTk):
         ).pack(side="left")
 
         ctk.CTkButton(
-            tablo_ust, text="Seçili Müşteriyi Sil", width=150, height=28,
+            tablo_ust, text="Seçili Müşteriyi Sil", width=140, height=28,
             fg_color="#c0392b", hover_color="#962d22",
             command=self.secili_musteriyi_sil
-        ).pack(side="right")
+        ).pack(side="right", padx=(8, 0))
+
+        ctk.CTkButton(
+            tablo_ust, text="Durumu Uygula", width=120, height=28,
+            fg_color="#2563eb", hover_color="#1d4ed8",
+            command=self.secili_musteri_durum_degistir
+        ).pack(side="right", padx=(6, 0))
+
+        self.hizli_durum_menu = ctk.CTkOptionMenu(tablo_ust, values=DURUM_LISTESI, width=145, height=28)
+        self.hizli_durum_menu.pack(side="right")
 
         sutunlar = [
             ("ID", 45, None, "center"),
+            ("Durum", 125, None, "center"),
+            ("Randevu", 125, 16, "center"),
             ("Ad Soyad", 145, 20, "w"),
             ("Telefon", 115, None, "center"),
             ("İşlem", 70, None, "center"),
@@ -374,17 +576,37 @@ class EmlakCRMApp(ctk.CTk):
         self.musteri_tablo = IzgaraTablo(self.main_frame, sutunlar=sutunlar)
         self.musteri_tablo.pack(fill="both", expand=True, padx=20, pady=(0, 12))
 
+        self.musteri_harita = {}
         for idx, m in enumerate(db.tum_musterileri_getir()):
             konum = f"{m['il']} / {m['ilce']} / {m['mahalle']}".strip(" /")
             butce = f"{m['min_fiyat']:,.0f} - {m['max_fiyat']:,.0f} TL"
             m2_str = f"{int(m['min_m2'])} - {int(m['max_m2'])}"
             kredi_tapu = f"Kredi: {m.get('kredi_istegi') or '-'} | {m.get('tapu_istegi') or '-'}"
             donanim = f"Asansör: {m.get('asansor_istegi') or '-'} | Otopark: {m.get('otopark_istegi') or '-'}"
+            randevu_str = f"{m.get('randevu_tarih') or ''} {m.get('randevu_saat') or ''}".strip() or "-"
+
             self.musteri_tablo.satir_ekle(m['id'], [
-                m['id'], f"{m['isim']} {m['soyisim']}", m['telefon'],
+                m['id'], m.get('durum') or 'Aktif', randevu_str,
+                f"{m['isim']} {m['soyisim']}", m['telefon'],
                 m['islem_turu'], m['emlak_tipi'], m['oda_sayisi'],
                 m2_str, m['istenen_kat'], konum, butce, kredi_tapu, donanim, m['notlar']
-            ], idx)
+            ], idx, rozet_sutun=1)
+            self.musteri_harita[m['id']] = m
+
+    def secili_musteri_durum_degistir(self):
+        mid = self.musteri_tablo.secili_id
+        if not mid or mid not in self.musteri_harita:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan durumunu değiştirmek istediğiniz müşteriye tıklayın.")
+            return
+        m = self.musteri_harita[mid]
+        db.musteri_surec_guncelle(
+            mid,
+            self.hizli_durum_menu.get(),
+            m.get('randevu_tarih') or '',
+            m.get('randevu_saat') or '',
+            m.get('randevu_not') or ''
+        )
+        self.ekran_musteriler()
 
     def secili_musteriyi_sil(self):
         if not self.musteri_tablo.secili_id:
@@ -417,6 +639,10 @@ class EmlakCRMApp(ctk.CTk):
                 'tapu_istegi': self.m_tapu.get().replace("Tapu: ", ""),
                 'asansor_istegi': self.m_asansor.get().replace("Asansör: ", ""),
                 'otopark_istegi': self.m_otopark.get().replace("Otopark: ", ""),
+                'durum': self.m_durum.get(),
+                'randevu_tarih': self.m_randevu_tarih.get().strip(),
+                'randevu_saat': self.m_randevu_saat.get().strip(),
+                'randevu_not': self.m_not.get().strip(),
                 'notlar': self.m_not.get().strip()
             }
             db.musteri_ekle(veri)
@@ -424,7 +650,7 @@ class EmlakCRMApp(ctk.CTk):
         except ValueError:
             messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin.")
 
-    # ---------------- EKRAN 3: İLAN HAVUZU (TÜM DETAYLARLA IZGARA TABLO) ----------------
+    # ---------------- EKRAN 4: İLAN HAVUZU ----------------
     def ekran_ilanlar(self):
         self.ekrani_temizle()
         ust_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
