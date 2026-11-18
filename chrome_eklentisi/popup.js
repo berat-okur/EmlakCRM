@@ -33,27 +33,35 @@ document.getElementById('tekIlanBtn').addEventListener('click', async () => {
   chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: () => {
-      const baslik = document.querySelector('.classifiedDetailTitle h1')?.innerText.trim() || document.title;
-      const fiyatText = document.querySelector('.classifiedInfo h3')?.innerText || "";
-      const fiyatMatch = fiyatText.match(/([\d.]+)\s*TL/);
+      const bodyText = document.body.innerText;
+      const satirlar = bodyText.split('\n').map(s => s.trim()).filter(Boolean);
+
+      const baslik = document.querySelector('h1')?.innerText.trim() || document.title.split('-')[0].trim();
+
+      // Fiyat yakalama
+      const fiyatMatch = bodyText.match(/(\d{1,3}(?:\.\d{3})+)\s*TL/);
       const fiyat = fiyatMatch ? fiyatMatch[1].replace(/\./g, '') : "0";
 
-      const konumLinkleri = Array.from(document.querySelectorAll('.classifiedInfo h2 a')).map(a => a.innerText.trim());
-      const il = konumLinkleri[0] || "";
-      const ilce = konumLinkleri[1] || "";
-      const mahalle = (konumLinkleri[2] || "").replace("Mah.", "").trim();
+      // Etiket bazlı akıllı okuyucu (Hem yan yana hem alt alta satırları yakalar)
+      function degerBul(etiketListesi) {
+        for (let i = 0; i < satirlar.length; i++) {
+          for (const etiket of etiketListesi) {
+            if (satirlar[i].toLowerCase() === etiket.toLowerCase() && satirlar[i + 1]) {
+              return satirlar[i + 1];
+            }
+            const regex = new RegExp('^' + etiket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[:\\t]+\\s*(.+)$', 'i');
+            const m = satirlar[i].match(regex);
+            if (m) return m[1].trim();
+          }
+        }
+        return "";
+      }
 
-      const ozellikler = {};
-      document.querySelectorAll('.classifiedInfoList li').forEach(li => {
-        const key = li.querySelector('strong')?.innerText.trim();
-        const val = li.querySelector('span')?.innerText.trim();
-        if (key && val) ozellikler[key] = val;
-      });
-
-      const m2 = (ozellikler['m² (Net)'] || ozellikler['m² (Brüt)'] || "0").replace(/\D/g, '');
-      const oda_sayisi = ozellikler['Oda Sayısı'] || "";
-      const kat = ozellikler['Bulunduğu Kat'] || "";
-      const emlakTipiRaw = ozellikler['Emlak Tipi'] || "";
+      const netM2Raw = degerBul(['m² (Net)', 'Net m²', 'm² (Brüt)', 'Brüt m²']);
+      const m2 = (netM2Raw || (bodyText.match(/(\d{2,4})\s*m²/)?.[1] || "0")).replace(/\D/g, '');
+      const oda_sayisi = degerBul(['Oda Sayısı']) || (bodyText.match(/\b(\d\+\d)\b/)?.[1] || "");
+      const kat = degerBul(['Bulunduğu Kat', 'Kat Sayısı']);
+      const emlakTipiRaw = degerBul(['Emlak Tipi']) || document.title;
 
       const islem_turu = emlakTipiRaw.toLowerCase().includes('kiralık') ? 'Kiralık' : 'Satılık';
       let emlak_tipi = 'Daire';
@@ -61,6 +69,25 @@ document.getElementById('tekIlanBtn').addEventListener('click', async () => {
         if (emlakTipiRaw.toLowerCase().includes(tip.toLowerCase())) {
           emlak_tipi = tip;
           break;
+        }
+      }
+
+      // Konum (İl / İlçe / Mahalle) yakalama
+      let il = "", ilce = "", mahalle = "";
+      const konumSatiri = satirlar.find(s => s.includes('/') && (s.includes('Mah.') || s.split('/').length >= 3));
+      if (konumSatiri) {
+        const parcalar = konumSatiri.split('/').map(p => p.trim());
+        il = parcalar[0] || "";
+        ilce = parcalar[1] || "";
+        mahalle = (parcalar[2] || "").replace(/Mah\.?/i, '').trim();
+      } else {
+        const breadcrumb = Array.from(document.querySelectorAll('a[href*="/satilik-"], a[href*="/kiralik-"]'))
+          .map(a => a.innerText.trim())
+          .filter(t => t && !t.includes('Satılık') && !t.includes('Kiralık') && !t.includes('Daire'));
+        if (breadcrumb.length >= 2) {
+          il = breadcrumb[0] || "";
+          ilce = breadcrumb[1] || "";
+          mahalle = (breadcrumb[2] || "").replace(/Mah\.?/i, '').trim();
         }
       }
 
@@ -105,7 +132,7 @@ document.getElementById('listeOkuBtn').addEventListener('click', async () => {
 
         const konumRaw = row.querySelector('td.searchResultsLocationValue')?.innerText.trim().split('\n') || [];
         const ilce = konumRaw[0]?.trim() || "";
-        const mahalle = (konumRaw[1] || "").replace("Mah.", "").trim();
+        const mahalle = (konumRaw[1] || "").replace(/Mah\.?/i, '').trim();
 
         ilanlar.push({
           baslik, url, fiyat, m2, oda_sayisi, kat: "",

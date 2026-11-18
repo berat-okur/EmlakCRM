@@ -1,122 +1,47 @@
+import re
 import threading
-import api_server
-﻿import re
 import urllib.parse
 import webbrowser
+import tkinter as tk
+from tkinter import ttk, messagebox
 import customtkinter as ctk
-from tkinter import messagebox
 import database as db
+import api_server
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
-def sahibinden_ayristir(metin):
-    sonuc = {
-        'baslik': '', 'url': '', 'fiyat': '', 'm2': '', 'oda': '',
-        'kat': '', 'il': '', 'ilce': '', 'mahalle': '',
-        'islem': 'Kiralık', 'tip': 'Daire'
-    }
-    metin = metin.strip()
-
-    # DURUM 1: Panoda doğrudan Sahibinden URL'si varsa URL içinden bilgileri çöz
-    if metin.startswith("http") and "sahibinden.com" in metin:
-        sonuc['url'] = metin
-        url_alt = metin.lower()
-
-        if "satilik" in url_alt:
-            sonuc['islem'] = "Satılık"
-        elif "kiralik" in url_alt:
-            sonuc['islem'] = "Kiralık"
-
-        for anahtar, deger in [('villa', 'Villa'), ('dukkan', 'Dükkan'), ('arsa', 'Arsa'), ('ofis', 'Ofis'), ('daire', 'Daire')]:
-            if anahtar in url_alt:
-                sonuc['tip'] = deger
-                break
-
-        oda_url = re.search(r'(\d+)-plus-(\d+)', url_alt)
-        if oda_url:
-            sonuc['oda'] = f"{oda_url.group(1)}+{oda_url.group(2)}"
-
-        kat_sozluk = {
-            'yuksek-giris': 'Yüksek Giriş',
-            'giris-kati': 'Giriş Kat',
-            'bahce-kati': 'Bahçe Katı',
-            'ara-kat': 'Ara Kat',
-            'cati-kati': 'Çatı Katı',
-            'en-ust-kat': 'En Üst Kat',
-            'bodrum': 'Bodrum'
-        }
-        for k_url, k_tr in kat_sozluk.items():
-            if k_url in url_alt:
-                sonuc['kat'] = k_tr
-                break
-
-        # URL slug'ından temiz başlık üretme
-        parca = re.search(r'/ilan/emlak-[a-z]+-(?:satilik|kiralik)-(.+?)-\d+/detay', url_alt)
-        if parca:
-            ham_baslik = parca.group(1).replace('-plus-', '+').replace('-', ' ')
-            sonuc['baslik'] = ham_baslik.title()
-
-        return sonuc
-
-    # DURUM 2: Sayfa içi metni (Ctrl+A -> Ctrl+C) kopyalandıysa metinden çöz
-    satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
-    alt_metin = metin.lower()
-
-    if 'satılık' in alt_metin:
-        sonuc['islem'] = 'Satılık'
-    elif 'kiralık' in alt_metin:
-        sonuc['islem'] = 'Kiralık'
-
-    for t in ['Villa', 'Dükkan', 'Arsa', 'Ofis', 'Daire']:
-        if t.lower() in alt_metin:
-            sonuc['tip'] = t
-            break
-
-    fiyat_eslesme = re.search(r'(\d{1,3}(?:\.\d{3})+)\s*TL', metin)
-    if fiyat_eslesme:
-        sonuc['fiyat'] = fiyat_eslesme.group(1).replace('.', '')
-
-    oda_eslesme = re.search(r'\b(\d\+\d)\b', metin)
-    if oda_eslesme:
-        sonuc['oda'] = oda_eslesme.group(1)
-
-    net_m2 = re.search(r'm²\s*\(Net\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
-    brut_m2 = re.search(r'm²\s*\(Brüt\)\s*[:\t\n\r]*\s*(\d+)', metin, re.IGNORECASE)
-    genel_m2 = re.search(r'\b(\d{2,4})\s*m²\b', metin, re.IGNORECASE)
-    if net_m2:
-        sonuc['m2'] = net_m2.group(1)
-    elif brut_m2:
-        sonuc['m2'] = brut_m2.group(1)
-    elif genel_m2:
-        sonuc['m2'] = genel_m2.group(1)
-
-    kat_eslesme = re.search(r'Bulunduğu Kat\s*[:\t\n\r]*\s*([^\n\r]+)', metin, re.IGNORECASE)
-    if kat_eslesme:
-        sonuc['kat'] = kat_eslesme.group(1).strip()
-
-    konum_eslesme = re.search(r'([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü]+)\s*/\s*([A-ZÇĞİÖŞÜa-zçğıöşü\s]+Mah\.?)', metin)
-    if konum_eslesme:
-        sonuc['il'] = konum_eslesme.group(1).strip()
-        sonuc['ilce'] = konum_eslesme.group(2).strip()
-        sonuc['mahalle'] = konum_eslesme.group(3).replace('Mah.', '').strip()
-
-    yasakli = ['sahibinden', 'giriş yap', 'hesap aç', 'ücretsiz ilan', 'bana özel', 'favorilerim']
-    for s in satirlar[:25]:
-        if 15 < len(s) < 120 and not any(y in s.lower() for y in yasakli) and 'tl' not in s.lower():
-            sonuc['baslik'] = s
-            break
-
-    return sonuc
+def tablo_stili_uygula():
+    style = ttk.Style()
+    style.theme_use("clam")
+    style.configure(
+        "CRM.Treeview",
+        background="#242424",
+        foreground="#ffffff",
+        fieldbackground="#242424",
+        rowheight=32,
+        borderwidth=0,
+        font=("Segoe UI", 10)
+    )
+    style.configure(
+        "CRM.Treeview.Heading",
+        background="#1f538d",
+        foreground="#ffffff",
+        relief="flat",
+        font=("Segoe UI", 10, "bold")
+    )
+    style.map("CRM.Treeview", background=[("selected", "#2b5b84")])
+    style.map("CRM.Treeview.Heading", background=[("active", "#14375e")])
 
 class EmlakCRMApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         db.init_db()
         threading.Thread(target=api_server.start_api, daemon=True).start()
+        tablo_stili_uygula()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
-        self.geometry("1240x780")
+        self.geometry("1320x800")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -155,7 +80,7 @@ class EmlakCRMApp(ctk.CTk):
         self.main_frame = ctk.CTkFrame(self, corner_radius=10)
         self.main_frame.grid(row=0, column=1, padx=20, pady=20, sticky="nsew")
 
-        self.ekran_eslesmeler()
+        self.ekran_ilanlar()
 
     def ekrani_temizle(self):
         for widget in self.main_frame.winfo_children():
@@ -183,9 +108,9 @@ class EmlakCRMApp(ctk.CTk):
             mesaj += f"• İlan Linki: {ilan['ilan_url']}\n"
         mesaj += "\nDilerseniz detayları konuşabilir veya yer gösterimi planlayabiliriz."
 
-        url = f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}"
-        webbrowser.open(url)
+        webbrowser.open(f"https://wa.me/{tel}?text={urllib.parse.quote(mesaj)}")
 
+    # ---------------- EKRAN 1: AKILLI EŞLEŞMELER ----------------
     def ekran_eslesmeler(self):
         self.ekrani_temizle()
         baslik = ctk.CTkLabel(
@@ -195,7 +120,6 @@ class EmlakCRMApp(ctk.CTk):
         baslik.pack(anchor="w", padx=20, pady=(20, 10))
 
         eslesmeler = db.eslesmeleri_hesapla()
-
         liste_alani = ctk.CTkScrollableFrame(self.main_frame)
         liste_alani.pack(fill="both", expand=True, padx=20, pady=10)
 
@@ -257,94 +181,127 @@ class EmlakCRMApp(ctk.CTk):
                     command=lambda url=i['ilan_url']: webbrowser.open(url)
                 ).pack(side="right")
 
+    # ---------------- EKRAN 2: MÜŞTERİLER (TABLO GÖRÜNÜMÜ) ----------------
     def ekran_musteriler(self):
         self.ekrani_temizle()
         ctk.CTkLabel(
             self.main_frame, text="Yeni Müşteri Talebi Ekle",
             font=ctk.CTkFont(size=20, weight="bold")
-        ).pack(anchor="w", padx=20, pady=(15, 10))
+        ).pack(anchor="w", padx=20, pady=(15, 8))
 
         form = ctk.CTkFrame(self.main_frame)
         form.pack(fill="x", padx=20, pady=5)
 
-        self.m_isim = ctk.CTkEntry(form, placeholder_text="İsim (Örn: Berat)")
-        self.m_isim.grid(row=0, column=0, padx=8, pady=8, sticky="ew")
+        self.m_isim = ctk.CTkEntry(form, placeholder_text="İsim")
+        self.m_isim.grid(row=0, column=0, padx=6, pady=6, sticky="ew")
 
-        self.m_soyisim = ctk.CTkEntry(form, placeholder_text="Soyisim (Örn: Okur)")
-        self.m_soyisim.grid(row=0, column=1, padx=8, pady=8, sticky="ew")
+        self.m_soyisim = ctk.CTkEntry(form, placeholder_text="Soyisim")
+        self.m_soyisim.grid(row=0, column=1, padx=6, pady=6, sticky="ew")
 
         self.m_tel = ctk.CTkEntry(form, placeholder_text="Telefon (05XX...)")
-        self.m_tel.grid(row=0, column=2, padx=8, pady=8, sticky="ew")
+        self.m_tel.grid(row=0, column=2, padx=6, pady=6, sticky="ew")
 
         self.m_islem = ctk.CTkOptionMenu(form, values=["Kiralık", "Satılık"])
-        self.m_islem.grid(row=0, column=3, padx=8, pady=8, sticky="ew")
+        self.m_islem.grid(row=0, column=3, padx=6, pady=6, sticky="ew")
 
         self.m_tip = ctk.CTkOptionMenu(form, values=["Daire", "Villa", "Dükkan", "Arsa", "Ofis"])
-        self.m_tip.grid(row=1, column=0, padx=8, pady=8, sticky="ew")
+        self.m_tip.grid(row=1, column=0, padx=6, pady=6, sticky="ew")
 
-        self.m_oda = ctk.CTkEntry(form, placeholder_text="Oda (Örn: 2+1)")
-        self.m_oda.grid(row=1, column=1, padx=8, pady=8, sticky="ew")
+        self.m_oda = ctk.CTkEntry(form, placeholder_text="Oda (Örn: 3+1)")
+        self.m_oda.grid(row=1, column=1, padx=6, pady=6, sticky="ew")
 
-        self.m_min_m2 = ctk.CTkEntry(form, placeholder_text="Min m² (Örn: 80)")
-        self.m_min_m2.grid(row=1, column=2, padx=8, pady=8, sticky="ew")
+        self.m_min_m2 = ctk.CTkEntry(form, placeholder_text="Min m²")
+        self.m_min_m2.grid(row=1, column=2, padx=6, pady=6, sticky="ew")
 
-        self.m_max_m2 = ctk.CTkEntry(form, placeholder_text="Max m² (Örn: 120)")
-        self.m_max_m2.grid(row=1, column=3, padx=8, pady=8, sticky="ew")
+        self.m_max_m2 = ctk.CTkEntry(form, placeholder_text="Max m²")
+        self.m_max_m2.grid(row=1, column=3, padx=6, pady=6, sticky="ew")
 
-        self.m_kat = ctk.CTkEntry(form, placeholder_text="İstenen Kat (Örn: Ara Kat)")
-        self.m_kat.grid(row=2, column=0, padx=8, pady=8, sticky="ew")
+        self.m_kat = ctk.CTkEntry(form, placeholder_text="İstenen Kat")
+        self.m_kat.grid(row=2, column=0, padx=6, pady=6, sticky="ew")
 
-        self.m_min_fiyat = ctk.CTkEntry(form, placeholder_text="Min Fiyat TL (Örn: 15000)")
-        self.m_min_fiyat.grid(row=2, column=1, padx=8, pady=8, sticky="ew")
+        self.m_min_fiyat = ctk.CTkEntry(form, placeholder_text="Min Fiyat TL")
+        self.m_min_fiyat.grid(row=2, column=1, padx=6, pady=6, sticky="ew")
 
-        self.m_max_fiyat = ctk.CTkEntry(form, placeholder_text="Max Fiyat TL (Örn: 25000)")
-        self.m_max_fiyat.grid(row=2, column=2, padx=8, pady=8, sticky="ew")
+        self.m_max_fiyat = ctk.CTkEntry(form, placeholder_text="Max Fiyat TL")
+        self.m_max_fiyat.grid(row=2, column=2, padx=6, pady=6, sticky="ew")
 
         self.m_il = ctk.CTkEntry(form, placeholder_text="İl (Örn: İstanbul)")
-        self.m_il.grid(row=2, column=3, padx=8, pady=8, sticky="ew")
+        self.m_il.grid(row=2, column=3, padx=6, pady=6, sticky="ew")
 
-        self.m_ilce = ctk.CTkEntry(form, placeholder_text="İlçe (Örn: Kadıköy)")
-        self.m_ilce.grid(row=3, column=0, padx=8, pady=8, sticky="ew")
+        self.m_ilce = ctk.CTkEntry(form, placeholder_text="İlçe (Örn: Güngören)")
+        self.m_ilce.grid(row=3, column=0, padx=6, pady=6, sticky="ew")
 
-        self.m_mahalle = ctk.CTkEntry(form, placeholder_text="Mahalle (Örn: Moda)")
-        self.m_mahalle.grid(row=3, column=1, padx=8, pady=8, sticky="ew")
+        self.m_mahalle = ctk.CTkEntry(form, placeholder_text="Mahalle")
+        self.m_mahalle.grid(row=3, column=1, padx=6, pady=6, sticky="ew")
 
         self.m_not = ctk.CTkEntry(form, placeholder_text="Özel Notlar...")
-        self.m_not.grid(row=3, column=2, padx=8, pady=8, sticky="ew")
+        self.m_not.grid(row=3, column=2, padx=6, pady=6, sticky="ew")
 
         ctk.CTkButton(
             form, text="Müşteriyi Kaydet", fg_color="#1f8b4c", hover_color="#166938",
             command=self.musteri_kaydet_aksiyon
-        ).grid(row=3, column=3, padx=8, pady=8, sticky="ew")
+        ).grid(row=3, column=3, padx=6, pady=6, sticky="ew")
 
         for col in range(4):
             form.grid_columnconfigure(col, weight=1)
 
-        ctk.CTkLabel(
-            self.main_frame, text="Kayıtlı Müşteri Talepleri",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=20, pady=(15, 5))
+        tablo_ust = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        tablo_ust.pack(fill="x", padx=20, pady=(15, 5))
 
-        liste = ctk.CTkScrollableFrame(self.main_frame)
-        liste.pack(fill="both", expand=True, padx=20, pady=10)
+        ctk.CTkLabel(
+            tablo_ust, text="Kayıtlı Müşteri Talepleri",
+            font=ctk.CTkFont(size=18, weight="bold")
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            tablo_ust, text="Seçili Müşteriyi Sil", width=150, height=28,
+            fg_color="#c0392b", hover_color="#962d22",
+            command=self.secili_musteriyi_sil
+        ).pack(side="right")
+
+        tablo_cerceve = ctk.CTkFrame(self.main_frame)
+        tablo_cerceve.pack(fill="both", expand=True, padx=20, pady=(0, 15))
+
+        sutunlar = ("id", "ad_soyad", "telefon", "islem", "tip", "oda", "m2_aralik", "kat", "konum", "butce")
+        self.musteri_tree = ttk.Treeview(tablo_cerceve, columns=sutunlar, show="headings", style="CRM.Treeview")
+
+        basliklar = {
+            "id": ("ID", 45),
+            "ad_soyad": ("Ad Soyad", 150),
+            "telefon": ("Telefon", 115),
+            "islem": ("İşlem", 75),
+            "tip": ("Tip", 75),
+            "oda": ("Oda", 65),
+            "m2_aralik": ("m² Aralığı", 95),
+            "kat": ("Kat", 90),
+            "konum": ("İl / İlçe / Mahalle", 190),
+            "butce": ("Bütçe (TL)", 170)
+        }
+        for col, (text, width) in basliklar.items():
+            self.musteri_tree.heading(col, text=text)
+            self.musteri_tree.column(col, width=width, anchor="center" if col in ("id", "islem", "tip", "oda") else "w")
+
+        scrollbar = ttk.Scrollbar(tablo_cerceve, orient="vertical", command=self.musteri_tree.yview)
+        self.musteri_tree.configure(yscrollcommand=scrollbar.set)
+        self.musteri_tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
 
         for m in db.tum_musterileri_getir():
-            satir = ctk.CTkFrame(liste)
-            satir.pack(fill="x", padx=5, pady=4)
-            bilgi = (
-                f"{m['isim']} {m['soyisim']} ({m['telefon']})  |  "
-                f"{m['islem_turu']} {m['emlak_tipi']} ({m['oda_sayisi']})  |  "
-                f"{m['il']}/{m['ilce']}/{m['mahalle']}  |  "
-                f"{m['min_fiyat']:,.0f}-{m['max_fiyat']:,.0f} TL  |  "
-                f"{int(m['min_m2'])}-{int(m['max_m2'])} m² | Kat: {m['istenen_kat']}"
-            )
-            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(side="left", padx=12, pady=8)
-            ctk.CTkButton(
-                satir, text="Sil", width=55, height=26, fg_color="#c0392b", hover_color="#962d22",
-                command=lambda mid=m['id']: self.musteri_sil_aksiyon(mid)
-            ).pack(side="right", padx=10, pady=6)
+            konum = f"{m['il']} / {m['ilce']} / {m['mahalle']}".strip(" /")
+            butce = f"{m['min_fiyat']:,.0f} - {m['max_fiyat']:,.0f} TL"
+            m2_str = f"{int(m['min_m2'])} - {int(m['max_m2'])} m²"
+            self.musteri_tree.insert("", "end", values=(
+                m['id'], f"{m['isim']} {m['soyisim']}", m['telefon'],
+                m['islem_turu'], m['emlak_tipi'], m['oda_sayisi'],
+                m2_str, m['istenen_kat'], konum, butce
+            ))
 
-    def musteri_sil_aksiyon(self, mid):
+    def secili_musteriyi_sil(self):
+        secili = self.musteri_tree.selection()
+        if not secili:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz müşteriyi seçin.")
+            return
+        mid = self.musteri_tree.item(secili[0])['values'][0]
         db.musteri_sil(mid)
         self.ekran_musteriler()
 
@@ -371,60 +328,15 @@ class EmlakCRMApp(ctk.CTk):
                 'notlar': self.m_not.get().strip()
             }
             db.musteri_ekle(veri)
-            messagebox.showinfo("Başarılı", "Müşteri kaydedildi ve eşleştirme motoru güncellendi!")
             self.ekran_musteriler()
         except ValueError:
             messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin.")
 
-    def panodan_sahibinden_doldur(self):
-        try:
-            pano_metni = self.clipboard_get()
-        except Exception:
-            messagebox.showwarning("Pano Boş", "Panoda kopyalanmış metin veya link bulunamadı.")
-            return
-
-        if not pano_metni or len(pano_metni.strip()) < 10:
-            messagebox.showwarning("Yetersiz Veri", "Önce Sahibinden ilan linkini veya sayfa içeriğini (Ctrl+A, Ctrl+C) kopyalayın.")
-            return
-
-        veri = sahibinden_ayristir(pano_metni)
-        self.i_kaynak.set("Sahibinden.com")
-        self.i_islem.set(veri['islem'])
-        self.i_tip.set(veri['tip'])
-
-        alanlar = [
-            (self.i_baslik, veri['baslik']),
-            (self.i_url, veri['url']),
-            (self.i_fiyat, veri['fiyat']),
-            (self.i_m2, veri['m2']),
-            (self.i_oda, veri['oda']),
-            (self.i_kat, veri['kat']),
-            (self.i_il, veri['il']),
-            (self.i_ilce, veri['ilce']),
-            (self.i_mahalle, veri['mahalle']),
-        ]
-        doldurulan_sayisi = 0
-        for widget, deger in alanlar:
-            if deger:
-                widget.delete(0, "end")
-                widget.insert(0, deger)
-                doldurulan_sayisi += 1
-
-        if doldurulan_sayisi == 0:
-            messagebox.showwarning(
-                "Veri Bulunamadı",
-                "Panodaki metinden ilan verisi okunamadı.\nİpucu: İlan linkini kopyaladıysanız linkin tamamını kopyaladığınızdan emin olun; tüm detaylar (fiyat, m², konum) için ise ilan sayfasındayken Ctrl+A ve Ctrl+C yapın."
-            )
-        else:
-            messagebox.showinfo(
-                "Otomatik Dolduruldu",
-                f"{doldurulan_sayisi} alan otomatik dolduruldu!\n(Not: Sadece link kopyaladıysanız Fiyat, m² ve İl/İlçe alanlarını tamamlayıp kaydedin; sayfa içinde Ctrl+A + Ctrl+C yaparsanız onlar da otomatik dolar.)"
-            )
-
+    # ---------------- EKRAN 3: İLAN HAVUZU (TABLO GÖRÜNÜMÜ) ----------------
     def ekran_ilanlar(self):
         self.ekrani_temizle()
         ust_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
-        ust_bar.pack(fill="x", padx=20, pady=(15, 10))
+        ust_bar.pack(fill="x", padx=20, pady=(15, 8))
 
         ctk.CTkLabel(
             ust_bar, text="Portföy veya Sahibinden İlanı Ekle",
@@ -432,85 +344,133 @@ class EmlakCRMApp(ctk.CTk):
         ).pack(side="left")
 
         ctk.CTkButton(
-            ust_bar, text="⚡ Kopyalanan Link / Sayfadan Otomatik Doldur",
-            fg_color="#f39c12", hover_color="#d68910", text_color="black",
-            font=ctk.CTkFont(weight="bold"),
-            command=self.panodan_sahibinden_doldur
+            ust_bar, text="↻ Tabloyu Yenile", width=130, height=30,
+            fg_color="#2b5b84", hover_color="#1f4363",
+            command=self.ekran_ilanlar
         ).pack(side="right")
 
         form = ctk.CTkFrame(self.main_frame)
         form.pack(fill="x", padx=20, pady=5)
 
         self.i_kaynak = ctk.CTkOptionMenu(form, values=["Kendi Portföyüm", "Sahibinden.com", "Diğer Portal"])
-        self.i_kaynak.grid(row=0, column=0, padx=8, pady=8, sticky="ew")
+        self.i_kaynak.grid(row=0, column=0, padx=6, pady=6, sticky="ew")
 
-        self.i_baslik = ctk.CTkEntry(form, placeholder_text="İlan Başlığı (Örn: Moda'da Deniz Manzaralı 2+1)")
-        self.i_baslik.grid(row=0, column=1, columnspan=2, padx=8, pady=8, sticky="ew")
+        self.i_baslik = ctk.CTkEntry(form, placeholder_text="İlan Başlığı")
+        self.i_baslik.grid(row=0, column=1, columnspan=2, padx=6, pady=6, sticky="ew")
 
-        self.i_url = ctk.CTkEntry(form, placeholder_text="Sahibinden İlan Linki (Opsiyonel)")
-        self.i_url.grid(row=0, column=3, padx=8, pady=8, sticky="ew")
+        self.i_url = ctk.CTkEntry(form, placeholder_text="İlan Linki (Opsiyonel)")
+        self.i_url.grid(row=0, column=3, padx=6, pady=6, sticky="ew")
 
-        self.i_islem = ctk.CTkOptionMenu(form, values=["Kiralık", "Satılık"])
-        self.i_islem.grid(row=1, column=0, padx=8, pady=8, sticky="ew")
+        self.i_islem = ctk.CTkOptionMenu(form, values=["Satılık", "Kiralık"])
+        self.i_islem.grid(row=1, column=0, padx=6, pady=6, sticky="ew")
 
         self.i_tip = ctk.CTkOptionMenu(form, values=["Daire", "Villa", "Dükkan", "Arsa", "Ofis"])
-        self.i_tip.grid(row=1, column=1, padx=8, pady=8, sticky="ew")
+        self.i_tip.grid(row=1, column=1, padx=6, pady=6, sticky="ew")
 
-        self.i_oda = ctk.CTkEntry(form, placeholder_text="Oda (Örn: 2+1)")
-        self.i_oda.grid(row=1, column=2, padx=8, pady=8, sticky="ew")
+        self.i_oda = ctk.CTkEntry(form, placeholder_text="Oda (Örn: 3+1)")
+        self.i_oda.grid(row=1, column=2, padx=6, pady=6, sticky="ew")
 
-        self.i_m2 = ctk.CTkEntry(form, placeholder_text="Net m² (Örn: 95)")
-        self.i_m2.grid(row=1, column=3, padx=8, pady=8, sticky="ew")
+        self.i_m2 = ctk.CTkEntry(form, placeholder_text="Net m² (Örn: 110)")
+        self.i_m2.grid(row=1, column=3, padx=6, pady=6, sticky="ew")
 
-        self.i_kat = ctk.CTkEntry(form, placeholder_text="Bulunduğu Kat (Örn: Ara Kat / 3. Kat)")
-        self.i_kat.grid(row=2, column=0, padx=8, pady=8, sticky="ew")
+        self.i_kat = ctk.CTkEntry(form, placeholder_text="Bulunduğu Kat")
+        self.i_kat.grid(row=2, column=0, padx=6, pady=6, sticky="ew")
 
-        self.i_fiyat = ctk.CTkEntry(form, placeholder_text="Fiyat TL (Örn: 22000)")
-        self.i_fiyat.grid(row=2, column=1, padx=8, pady=8, sticky="ew")
+        self.i_fiyat = ctk.CTkEntry(form, placeholder_text="Fiyat TL")
+        self.i_fiyat.grid(row=2, column=1, padx=6, pady=6, sticky="ew")
 
         self.i_il = ctk.CTkEntry(form, placeholder_text="İl (Örn: İstanbul)")
-        self.i_il.grid(row=2, column=2, padx=8, pady=8, sticky="ew")
+        self.i_il.grid(row=2, column=2, padx=6, pady=6, sticky="ew")
 
-        self.i_ilce = ctk.CTkEntry(form, placeholder_text="İlçe (Örn: Kadıköy)")
-        self.i_ilce.grid(row=2, column=3, padx=8, pady=8, sticky="ew")
+        self.i_ilce = ctk.CTkEntry(form, placeholder_text="İlçe (Örn: Güngören)")
+        self.i_ilce.grid(row=2, column=3, padx=6, pady=6, sticky="ew")
 
-        self.i_mahalle = ctk.CTkEntry(form, placeholder_text="Mahalle (Örn: Moda)")
-        self.i_mahalle.grid(row=3, column=0, columnspan=2, padx=8, pady=8, sticky="ew")
+        self.i_mahalle = ctk.CTkEntry(form, placeholder_text="Mahalle")
+        self.i_mahalle.grid(row=3, column=0, columnspan=2, padx=6, pady=6, sticky="ew")
 
         ctk.CTkButton(
             form, text="İlanı Kaydet ve Müşterilerle Eşleştir", fg_color="#1f8b4c", hover_color="#166938",
             command=self.ilan_kaydet_aksiyon
-        ).grid(row=3, column=2, columnspan=2, padx=8, pady=8, sticky="ew")
+        ).grid(row=3, column=2, columnspan=2, padx=6, pady=6, sticky="ew")
 
         for col in range(4):
             form.grid_columnconfigure(col, weight=1)
 
+        tablo_ust = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        tablo_ust.pack(fill="x", padx=20, pady=(15, 5))
+
         ctk.CTkLabel(
-            self.main_frame, text="Sistemdeki İlan Havuzu",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=20, pady=(15, 5))
+            tablo_ust, text="Sistemdeki İlan Havuzu (Linki açmak için satıra çift tıklayın)",
+            font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(side="left")
 
-        liste = ctk.CTkScrollableFrame(self.main_frame)
-        liste.pack(fill="both", expand=True, padx=20, pady=10)
+        ctk.CTkButton(
+            tablo_ust, text="Seçili İlanı Sil", width=130, height=28,
+            fg_color="#c0392b", hover_color="#962d22",
+            command=self.secili_ilani_sil
+        ).pack(side="right", padx=(8, 0))
 
+        ctk.CTkButton(
+            tablo_ust, text="Seçili İlanı Tarayıcıda Aç", width=170, height=28,
+            command=self.secili_ilani_ac
+        ).pack(side="right")
+
+        tablo_cerceve = ctk.CTkFrame(self.main_frame)
+        tablo_cerceve.pack(fill="both", expand=True, padx=20, pady=(0, 15))
+
+        sutunlar = ("id", "kaynak", "baslik", "islem", "tip", "oda", "m2", "kat", "konum", "fiyat")
+        self.ilan_tree = ttk.Treeview(tablo_cerceve, columns=sutunlar, show="headings", style="CRM.Treeview")
+
+        basliklar = {
+            "id": ("ID", 40),
+            "kaynak": ("Kaynak", 130),
+            "baslik": ("İlan Başlığı", 260),
+            "islem": ("İşlem", 65),
+            "tip": ("Tip", 65),
+            "oda": ("Oda", 55),
+            "m2": ("m²", 60),
+            "kat": ("Kat", 95),
+            "konum": ("İl / İlçe / Mahalle", 180),
+            "fiyat": ("Fiyat", 115)
+        }
+        for col, (text, width) in basliklar.items():
+            self.ilan_tree.heading(col, text=text)
+            self.ilan_tree.column(col, width=width, anchor="center" if col in ("id", "islem", "tip", "oda", "m2") else "w")
+
+        scrollbar = ttk.Scrollbar(tablo_cerceve, orient="vertical", command=self.ilan_tree.yview)
+        self.ilan_tree.configure(yscrollcommand=scrollbar.set)
+        self.ilan_tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        self.ilan_urlleri = {}
         for i in db.tum_ilanlari_getir():
-            satir = ctk.CTkFrame(liste)
-            satir.pack(fill="x", padx=5, pady=4)
-            bilgi = (
-                f"[{i['kaynak']}] {i['baslik']}  |  "
-                f"{i['islem_turu']} {i['emlak_tipi']} ({i['oda_sayisi']})  |  "
-                f"{i['il']}/{i['ilce']}/{i['mahalle']}  |  "
-                f"{int(i['m2'])} m² | Kat: {i['kat']} | {i['fiyat']:,.0f} TL"
-            )
-            ctk.CTkLabel(satir, text=bilgi, font=ctk.CTkFont(size=13)).pack(side="left", padx=12, pady=8)
-            ctk.CTkButton(
-                satir, text="Sil", width=55, height=26, fg_color="#c0392b", hover_color="#962d22",
-                command=lambda iid=i['id']: self.ilan_sil_aksiyon(iid)
-            ).pack(side="right", padx=10, pady=6)
+            konum = f"{i['il']} / {i['ilce']} / {i['mahalle']}".strip(" /")
+            self.ilan_tree.insert("", "end", values=(
+                i['id'], i['kaynak'], i['baslik'],
+                i['islem_turu'], i['emlak_tipi'], i['oda_sayisi'],
+                f"{int(i['m2'])} m²", i['kat'], konum, f"{i['fiyat']:,.0f} TL"
+            ))
+            self.ilan_urlleri[str(i['id'])] = i['ilan_url']
 
-    def ilan_sil_aksiyon(self, iid):
+        self.ilan_tree.bind("<Double-1>", lambda e: self.secili_ilani_ac())
+
+    def secili_ilani_sil(self):
+        secili = self.ilan_tree.selection()
+        if not secili:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz ilanı seçin.")
+            return
+        iid = self.ilan_tree.item(secili[0])['values'][0]
         db.ilan_sil(iid)
         self.ekran_ilanlar()
+
+    def secili_ilani_ac(self):
+        secili = self.ilan_tree.selection()
+        if not secili:
+            return
+        iid = str(self.ilan_tree.item(secili[0])['values'][0])
+        url = self.ilan_urlleri.get(iid)
+        if url:
+            webbrowser.open(url)
 
     def ilan_kaydet_aksiyon(self):
         if not self.i_baslik.get().strip() or not self.i_fiyat.get().strip():
@@ -532,7 +492,6 @@ class EmlakCRMApp(ctk.CTk):
                 'mahalle': self.i_mahalle.get().strip()
             }
             db.ilan_ekle(veri)
-            messagebox.showinfo("Başarılı", "İlan havuza eklendi! Uygun müşteriler Akıllı Eşleşmeler sekmesinde listelendi.")
             self.ekran_ilanlar()
         except ValueError:
             messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece rakam girin.")
