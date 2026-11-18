@@ -41,12 +41,13 @@ class IzgaraTablo(ctk.CTkFrame):
         self.h_scroll.pack(side="bottom", fill="x")
         self.canvas.pack(side="left", fill="both", expand=True)
 
-        self.ic_cerceve = ctk.CTkFrame(self.canvas, fg_color="#18181b", corner_radius=0)
+        self.toplam_genislik = sum(s[1] for s in self.sutunlar) + len(self.sutunlar)
+        self.ic_cerceve = ctk.CTkFrame(self.canvas, fg_color="#18181b", corner_radius=0, width=self.toplam_genislik)
         self.canvas_window = self.canvas.create_window((0, 0), window=self.ic_cerceve, anchor="nw")
 
         self.ic_cerceve.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
 
-        baslik_satiri = ctk.CTkFrame(self.ic_cerceve, fg_color="#1f538d", height=34, corner_radius=0)
+        baslik_satiri = ctk.CTkFrame(self.ic_cerceve, fg_color="#1f538d", width=self.toplam_genislik, height=34, corner_radius=0)
         baslik_satiri.pack(fill="x")
         baslik_satiri.pack_propagate(False)
 
@@ -67,7 +68,7 @@ class IzgaraTablo(ctk.CTkFrame):
 
     def satir_ekle(self, kayit_id, degerler, satir_index, rozet_sutun=None):
         arka_plan = "#222226" if satir_index % 2 == 0 else "#2a2a32"
-        satir_cerceve = ctk.CTkFrame(self.ic_cerceve, fg_color=arka_plan, corner_radius=0)
+        satir_cerceve = ctk.CTkFrame(self.ic_cerceve, fg_color=arka_plan, width=self.toplam_genislik, corner_radius=0)
         satir_cerceve.pack(fill="x")
 
         sarilmis_metinler = []
