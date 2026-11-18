@@ -26,7 +26,7 @@ async function apiyeGonder(ilanVerisi, durumEl) {
 
 document.getElementById('tekIlanBtn').addEventListener('click', async () => {
   const durumEl = document.getElementById('durum');
-  durumEl.textContent = "İlan detayları okunuyor...";
+  durumEl.textContent = "Tüm ilan teknik detayları okunuyor...";
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
@@ -36,32 +36,52 @@ document.getElementById('tekIlanBtn').addEventListener('click', async () => {
       const bodyText = document.body.innerText;
       const satirlar = bodyText.split('\n').map(s => s.trim()).filter(Boolean);
 
-      const baslik = document.querySelector('h1')?.innerText.trim() || document.title.split('-')[0].trim();
+      const baslik = document.querySelector('.classifiedDetailTitle h1')?.innerText.trim()
+        || document.querySelector('h1')?.innerText.trim()
+        || document.title.split('-')[0].trim();
 
-      // Fiyat yakalama
       const fiyatMatch = bodyText.match(/(\d{1,3}(?:\.\d{3})+)\s*TL/);
       const fiyat = fiyatMatch ? fiyatMatch[1].replace(/\./g, '') : "0";
 
-      // Etiket bazlı akıllı okuyucu (Hem yan yana hem alt alta satırları yakalar)
-      function degerBul(etiketListesi) {
-        for (let i = 0; i < satirlar.length; i++) {
-          for (const etiket of etiketListesi) {
-            if (satirlar[i].toLowerCase() === etiket.toLowerCase() && satirlar[i + 1]) {
+      // DOM listesinden ve metinden birebir etiket eşleştirme
+      const ozellikHaritasi = {};
+      document.querySelectorAll('.classifiedInfoList li').forEach(li => {
+        const k = li.querySelector('strong')?.innerText.trim();
+        const v = li.querySelector('span')?.innerText.trim();
+        if (k && v) ozellikHaritasi[k.toLowerCase()] = v;
+      });
+
+      function ozellikAl(etiketler) {
+        for (const etiket of etiketler) {
+          const alt = etiket.toLowerCase();
+          if (ozellikHaritasi[alt]) return ozellikHaritasi[alt];
+          for (let i = 0; i < satirlar.length; i++) {
+            if (satirlar[i].toLowerCase() === alt && satirlar[i + 1]) {
               return satirlar[i + 1];
             }
-            const regex = new RegExp('^' + etiket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[:\\t]+\\s*(.+)$', 'i');
-            const m = satirlar[i].match(regex);
-            if (m) return m[1].trim();
           }
         }
         return "";
       }
 
-      const netM2Raw = degerBul(['m² (Net)', 'Net m²', 'm² (Brüt)', 'Brüt m²']);
-      const m2 = (netM2Raw || (bodyText.match(/(\d{2,4})\s*m²/)?.[1] || "0")).replace(/\D/g, '');
-      const oda_sayisi = degerBul(['Oda Sayısı']) || (bodyText.match(/\b(\d\+\d)\b/)?.[1] || "");
-      const kat = degerBul(['Bulunduğu Kat', 'Kat Sayısı']);
-      const emlakTipiRaw = degerBul(['Emlak Tipi']) || document.title;
+      const ilan_no = ozellikAl(['İlan No']).replace(/\D/g, '');
+      const brut_m2 = ozellikAl(['m² (Brüt)', 'Brüt m²']).replace(/\D/g, '') || "0";
+      const m2 = ozellikAl(['m² (Net)', 'Net m²']).replace(/\D/g, '') || brut_m2;
+      const oda_sayisi = ozellikAl(['Oda Sayısı']);
+      const bulundugu_kat = ozellikAl(['Bulunduğu Kat']);
+      const kat_sayisi = ozellikAl(['Kat Sayısı']);
+      const bina_yasi = ozellikAl(['Bina Yaşı']);
+      const isitma = ozellikAl(['Isıtma']);
+      const tapu_durumu = ozellikAl(['Tapu Durumu']);
+      const krediye_uygun = ozellikAl(['Krediye Uygun']);
+      const asansor = ozellikAl(['Asansör']);
+      const otopark = ozellikAl(['Otopark']);
+      const balkon = ozellikAl(['Balkon']);
+      const esyali = ozellikAl(['Eşyalı']);
+      const kullanim_durumu = ozellikAl(['Kullanım Durumu']);
+      const site_icerisinde = ozellikAl(['Site İçerisinde']);
+      const kimden = ozellikAl(['Kimden']);
+      const emlakTipiRaw = ozellikAl(['Emlak Tipi']) || document.title;
 
       const islem_turu = emlakTipiRaw.toLowerCase().includes('kiralık') ? 'Kiralık' : 'Satılık';
       let emlak_tipi = 'Daire';
@@ -72,7 +92,6 @@ document.getElementById('tekIlanBtn').addEventListener('click', async () => {
         }
       }
 
-      // Konum (İl / İlçe / Mahalle) yakalama
       let il = "", ilce = "", mahalle = "";
       const konumSatiri = satirlar.find(s => s.includes('/') && (s.includes('Mah.') || s.split('/').length >= 3));
       if (konumSatiri) {
@@ -80,18 +99,16 @@ document.getElementById('tekIlanBtn').addEventListener('click', async () => {
         il = parcalar[0] || "";
         ilce = parcalar[1] || "";
         mahalle = (parcalar[2] || "").replace(/Mah\.?/i, '').trim();
-      } else {
-        const breadcrumb = Array.from(document.querySelectorAll('a[href*="/satilik-"], a[href*="/kiralik-"]'))
-          .map(a => a.innerText.trim())
-          .filter(t => t && !t.includes('Satılık') && !t.includes('Kiralık') && !t.includes('Daire'));
-        if (breadcrumb.length >= 2) {
-          il = breadcrumb[0] || "";
-          ilce = breadcrumb[1] || "";
-          mahalle = (breadcrumb[2] || "").replace(/Mah\.?/i, '').trim();
-        }
       }
 
-      return { baslik, url: window.location.href, fiyat, m2, oda_sayisi, kat, il, ilce, mahalle, islem_turu, emlak_tipi };
+      return {
+        ilan_no, baslik, url: window.location.href, fiyat,
+        brut_m2, m2, oda_sayisi, bulundugu_kat, kat_sayisi,
+        bina_yasi, isitma, tapu_durumu, krediye_uygun,
+        asansor, otopark, balkon, esyali, kullanim_durumu,
+        site_icerisinde, kimden, il, ilce, mahalle,
+        islem_turu, emlak_tipi
+      };
     }
   }, async (results) => {
     if (!results || !results[0] || !results[0].result) {
@@ -121,13 +138,14 @@ document.getElementById('listeOkuBtn').addEventListener('click', async () => {
         const baslikEl = row.querySelector('a.classifiedTitle');
         if (!baslikEl) return;
 
+        const ilan_no = row.getAttribute('data-id') || "";
         const baslik = baslikEl.innerText.trim();
         const url = baslikEl.href;
         const fiyatRaw = row.querySelector('.searchResultsPriceValue')?.innerText || "0";
         const fiyat = fiyatRaw.replace(/\D/g, '') || "0";
 
         const ozellikHucresi = Array.from(row.querySelectorAll('td.searchResultsAttributeValue')).map(td => td.innerText.trim());
-        const m2 = (ozellikHucresi[0] || "0").replace(/\D/g, '');
+        const brut_m2 = (ozellikHucresi[0] || "0").replace(/\D/g, '');
         const oda_sayisi = ozellikHucresi[1] || "";
 
         const konumRaw = row.querySelector('td.searchResultsLocationValue')?.innerText.trim().split('\n') || [];
@@ -135,7 +153,10 @@ document.getElementById('listeOkuBtn').addEventListener('click', async () => {
         const mahalle = (konumRaw[1] || "").replace(/Mah\.?/i, '').trim();
 
         ilanlar.push({
-          baslik, url, fiyat, m2, oda_sayisi, kat: "",
+          ilan_no, baslik, url, fiyat, brut_m2, m2: brut_m2, oda_sayisi,
+          bulundugu_kat: "", kat_sayisi: "", bina_yasi: "", isitma: "",
+          tapu_durumu: "", krediye_uygun: "", asansor: "", otopark: "",
+          balkon: "", esyali: "", kullanim_durumu: "", site_icerisinde: "", kimden: "",
           il: "İstanbul", ilce, mahalle, islem_turu, emlak_tipi: "Daire"
         });
       });

@@ -21,21 +21,35 @@ def api_ilan_ekle():
 
     try:
         veri = {
+            'ilan_no': str(data.get('ilan_no', '')).strip(),
             'kaynak': 'Sahibinden.com (API)',
             'baslik': data.get('baslik', '').strip(),
             'ilan_url': data.get('url', '').strip(),
             'islem_turu': data.get('islem_turu', 'Satılık'),
             'emlak_tipi': data.get('emlak_tipi', 'Daire'),
             'oda_sayisi': data.get('oda_sayisi', '').strip(),
+            'brut_m2': float(data.get('brut_m2', 0) or 0),
             'm2': float(data.get('m2', 0) or 0),
-            'kat': data.get('kat', '').strip(),
+            'bulundugu_kat': str(data.get('bulundugu_kat', '')).strip(),
+            'kat_sayisi': str(data.get('kat_sayisi', '')).strip(),
+            'bina_yasi': str(data.get('bina_yasi', '')).strip(),
+            'isitma': str(data.get('isitma', '')).strip(),
+            'tapu_durumu': str(data.get('tapu_durumu', '')).strip(),
+            'krediye_uygun': str(data.get('krediye_uygun', '')).strip(),
+            'asansor': str(data.get('asansor', '')).strip(),
+            'otopark': str(data.get('otopark', '')).strip(),
+            'balkon': str(data.get('balkon', '')).strip(),
+            'esyali': str(data.get('esyali', '')).strip(),
+            'kullanim_durumu': str(data.get('kullanim_durumu', '')).strip(),
+            'site_icerisinde': str(data.get('site_icerisinde', '')).strip(),
+            'kimden': str(data.get('kimden', '')).strip(),
             'fiyat': float(data.get('fiyat', 0) or 0),
             'il': data.get('il', '').strip(),
             'ilce': data.get('ilce', '').strip(),
             'mahalle': data.get('mahalle', '').strip()
         }
         db.ilan_ekle(veri)
-        return jsonify({'status': 'success', 'message': 'Ilan basariyla CRM veritabanina eklendi!'}), 200
+        return jsonify({'status': 'success', 'message': 'Tum ilan detaylari CRM veritabanina eklendi!'}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 

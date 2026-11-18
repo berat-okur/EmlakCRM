@@ -29,6 +29,10 @@ def init_db():
             il TEXT,
             ilce TEXT,
             mahalle TEXT,
+            kredi_istegi TEXT DEFAULT 'Fark Etmez',
+            tapu_istegi TEXT DEFAULT 'Fark Etmez',
+            asansor_istegi TEXT DEFAULT 'Fark Etmez',
+            otopark_istegi TEXT DEFAULT 'Fark Etmez',
             notlar TEXT,
             kayit_tarihi TEXT
         )
@@ -37,14 +41,28 @@ def init_db():
     c.execute('''
         CREATE TABLE IF NOT EXISTS ilanlar (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ilan_no TEXT,
             kaynak TEXT NOT NULL,
             baslik TEXT NOT NULL,
             ilan_url TEXT,
             islem_turu TEXT NOT NULL,
             emlak_tipi TEXT NOT NULL,
             oda_sayisi TEXT,
+            brut_m2 REAL DEFAULT 0,
             m2 REAL NOT NULL,
-            kat TEXT,
+            bulundugu_kat TEXT,
+            kat_sayisi TEXT,
+            bina_yasi TEXT,
+            isitma TEXT,
+            tapu_durumu TEXT,
+            krediye_uygun TEXT,
+            asansor TEXT,
+            otopark TEXT,
+            balkon TEXT,
+            esyali TEXT,
+            kullanim_durumu TEXT,
+            site_icerisinde TEXT,
+            kimden TEXT,
             fiyat REAL NOT NULL,
             il TEXT,
             ilce TEXT,
@@ -52,7 +70,31 @@ def init_db():
             eklenme_tarihi TEXT
         )
     ''')
-    
+
+    # Eski veritabanı varsa eksik sütunları otomatik ekle
+    yeni_ilan_sutunlari = [
+        ("ilan_no", "TEXT"), ("brut_m2", "REAL DEFAULT 0"), ("bulundugu_kat", "TEXT"),
+        ("kat_sayisi", "TEXT"), ("bina_yasi", "TEXT"), ("isitma", "TEXT"),
+        ("tapu_durumu", "TEXT"), ("krediye_uygun", "TEXT"), ("asansor", "TEXT"),
+        ("otopark", "TEXT"), ("balkon", "TEXT"), ("esyali", "TEXT"),
+        ("kullanim_durumu", "TEXT"), ("site_icerisinde", "TEXT"), ("kimden", "TEXT")
+    ]
+    mevcut_ilan_sutunlari = [row[1] for row in c.execute("PRAGMA table_info(ilanlar)").fetchall()]
+    for col, col_type in yeni_ilan_sutunlari:
+        if col not in mevcut_ilan_sutunlari:
+            c.execute(f"ALTER TABLE ilanlar ADD COLUMN {col} {col_type}")
+
+    yeni_musteri_sutunlari = [
+        ("kredi_istegi", "TEXT DEFAULT 'Fark Etmez'"),
+        ("tapu_istegi", "TEXT DEFAULT 'Fark Etmez'"),
+        ("asansor_istegi", "TEXT DEFAULT 'Fark Etmez'"),
+        ("otopark_istegi", "TEXT DEFAULT 'Fark Etmez'")
+    ]
+    mevcut_musteri_sutunlari = [row[1] for row in c.execute("PRAGMA table_info(musteriler)").fetchall()]
+    for col, col_type in yeni_musteri_sutunlari:
+        if col not in mevcut_musteri_sutunlari:
+            c.execute(f"ALTER TABLE musteriler ADD COLUMN {col} {col_type}")
+
     conn.commit()
     conn.close()
 
@@ -63,14 +105,19 @@ def musteri_ekle(veri):
         INSERT INTO musteriler (
             isim, soyisim, telefon, islem_turu, emlak_tipi, oda_sayisi,
             min_m2, max_m2, istenen_kat, min_fiyat, max_fiyat,
-            il, ilce, mahalle, notlar, kayit_tarihi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            il, ilce, mahalle, kredi_istegi, tapu_istegi,
+            asansor_istegi, otopark_istegi, notlar, kayit_tarihi
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
         veri['isim'], veri['soyisim'], veri['telefon'],
         veri['islem_turu'], veri['emlak_tipi'], veri['oda_sayisi'],
         veri['min_m2'], veri['max_m2'], veri['istenen_kat'],
         veri['min_fiyat'], veri['max_fiyat'],
         veri['il'], veri['ilce'], veri['mahalle'],
+        veri.get('kredi_istegi', 'Fark Etmez'),
+        veri.get('tapu_istegi', 'Fark Etmez'),
+        veri.get('asansor_istegi', 'Fark Etmez'),
+        veri.get('otopark_istegi', 'Fark Etmez'),
         veri['notlar'], datetime.now().strftime("%d.%m.%Y")
     ))
     conn.commit()
@@ -87,13 +134,23 @@ def ilan_ekle(veri):
     c = conn.cursor()
     c.execute('''
         INSERT INTO ilanlar (
-            kaynak, baslik, ilan_url, islem_turu, emlak_tipi, oda_sayisi,
-            m2, kat, fiyat, il, ilce, mahalle, eklenme_tarihi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ilan_no, kaynak, baslik, ilan_url, islem_turu, emlak_tipi, oda_sayisi,
+            brut_m2, m2, bulundugu_kat, kat_sayisi, bina_yasi, isitma,
+            tapu_durumu, krediye_uygun, asansor, otopark, balkon,
+            esyali, kullanim_durumu, site_icerisinde, kimden,
+            fiyat, il, ilce, mahalle, eklenme_tarihi
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
-        veri['kaynak'], veri['baslik'], veri['ilan_url'],
+        veri.get('ilan_no', ''), veri['kaynak'], veri['baslik'], veri['ilan_url'],
         veri['islem_turu'], veri['emlak_tipi'], veri['oda_sayisi'],
-        veri['m2'], veri['kat'], veri['fiyat'],
+        veri.get('brut_m2', 0), veri['m2'],
+        veri.get('bulundugu_kat', veri.get('kat', '')), veri.get('kat_sayisi', ''),
+        veri.get('bina_yasi', ''), veri.get('isitma', ''),
+        veri.get('tapu_durumu', ''), veri.get('krediye_uygun', ''),
+        veri.get('asansor', ''), veri.get('otopark', ''),
+        veri.get('balkon', ''), veri.get('esyali', ''),
+        veri.get('kullanim_durumu', ''), veri.get('site_icerisinde', ''),
+        veri.get('kimden', ''), veri['fiyat'],
         veri['il'], veri['ilce'], veri['mahalle'],
         datetime.now().strftime("%d.%m.%Y")
     ))
@@ -130,6 +187,14 @@ def eslesmeleri_hesapla():
             if m['emlak_tipi'].lower() != i['emlak_tipi'].lower():
                 continue
 
+            # Zorunlu filtreler (Müşteri özellikle istiyorsa)
+            if m.get('kredi_istegi') == 'Evet' and (i.get('krediye_uygun') or '').lower() == 'hayır':
+                continue
+            if m.get('asansor_istegi') == 'Evet' and (i.get('asansor') or '').lower() == 'yok':
+                continue
+            if m.get('otopark_istegi') == 'Evet' and (i.get('otopark') or '').lower() == 'yok':
+                continue
+
             puan = 0
             detaylar = []
 
@@ -145,26 +210,33 @@ def eslesmeleri_hesapla():
                 puan += 20
 
             if m['min_fiyat'] <= i['fiyat'] <= m['max_fiyat']:
-                puan += 35
+                puan += 30
                 detaylar.append("Bütçe Tam Uygun")
             elif i['fiyat'] <= m['max_fiyat'] * 1.10:
-                puan += 20
-                detaylar.append("Bütçe %10 Esnek Sınırda")
+                puan += 15
+                detaylar.append("Bütçe %10 Esnek")
 
             if m['min_m2'] <= i['m2'] <= m['max_m2']:
                 puan += 15
-                detaylar.append(f"{int(i['m2'])} m² Uygun")
+                detaylar.append(f"Net {int(i['m2'])} m²")
             elif i['m2'] >= m['min_m2'] * 0.90:
                 puan += 8
 
             if m['oda_sayisi'] and i['oda_sayisi'] and m['oda_sayisi'].strip() == i['oda_sayisi'].strip():
                 puan += 10
-                detaylar.append(f"{i['oda_sayisi']} Oda")
-            if m['istenen_kat'] and i['kat'] and m['istenen_kat'].strip().lower() in i['kat'].strip().lower():
-                puan += 5
-                detaylar.append(f"Kat: {i['kat']}")
+                detaylar.append(f"{i['oda_sayisi']}")
 
-            if puan >= 50:
+            kat_bilgisi = i.get('bulundugu_kat') or ''
+            if m['istenen_kat'] and kat_bilgisi and m['istenen_kat'].strip().lower() in kat_bilgisi.strip().lower():
+                puan += 5
+                detaylar.append(f"{kat_bilgisi}. Kat")
+
+            if m.get('tapu_istegi') and m['tapu_istegi'] != 'Fark Etmez':
+                if m['tapu_istegi'].lower() in (i.get('tapu_durumu') or '').lower():
+                    puan += 5
+                    detaylar.append(i['tapu_durumu'])
+
+            if puan >= 45:
                 eslesmeler.append({
                     'puan': min(puan, 100),
                     'musteri': m,
