@@ -1,9 +1,9 @@
 import re
+import textwrap
 import threading
 import urllib.parse
 import webbrowser
-import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 import customtkinter as ctk
 import database as db
 import api_server
@@ -11,37 +11,102 @@ import api_server
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
-def tablo_stili_uygula():
-    style = ttk.Style()
-    style.theme_use("clam")
-    style.configure(
-        "CRM.Treeview",
-        background="#242424",
-        foreground="#ffffff",
-        fieldbackground="#242424",
-        rowheight=32,
-        borderwidth=0,
-        font=("Segoe UI", 10)
-    )
-    style.configure(
-        "CRM.Treeview.Heading",
-        background="#1f538d",
-        foreground="#ffffff",
-        relief="flat",
-        font=("Segoe UI", 10, "bold")
-    )
-    style.map("CRM.Treeview", background=[("selected", "#2b5b84")])
-    style.map("CRM.Treeview.Heading", background=[("active", "#14375e")])
+class IzgaraTablo(ctk.CTkScrollableFrame):
+    """Dikey ve yatay çizgili, uzun metinleri otomatik alt satıra kaydıran özel tablo bileşeni."""
+    def __init__(self, master, sutunlar, **kwargs):
+        super().__init__(master, fg_color="#18181b", border_width=1, border_color="#3f3f46", **kwargs)
+        self.sutunlar = sutunlar  # [(baslik, genislik_px, sarma_karakteri, hizalama), ...]
+        self.secili_id = None
+        self.secili_satir_cercevesi = None
+        self.cift_tikla_callback = None
+
+        # Başlık Satırı
+        baslik_satiri = ctk.CTkFrame(self, fg_color="#1f538d", corner_radius=0)
+        baslik_satiri.pack(fill="x", pady=(0, 1))
+
+        for idx, (baslik, genislik, _, hiza) in enumerate(self.sutunlar):
+            hucre = ctk.CTkFrame(baslik_satiri, width=genislik, height=36, fg_color="transparent", corner_radius=0)
+            hucre.pack(side="left", fill="y")
+            hucre.pack_propagate(False)
+
+            lbl = ctk.CTkLabel(
+                hucre, text=baslik, font=ctk.CTkFont(size=12, weight="bold"),
+                text_color="#ffffff", anchor=hiza
+            )
+            lbl.pack(fill="both", expand=True, padx=8)
+
+            # Sütun arası dikey çizgi
+            if idx < len(self.sutunlar) - 1:
+                ctk.CTkFrame(baslik_satiri, width=1, fg_color="#4b5563", corner_radius=0).pack(side="left", fill="y")
+
+    def satir_ekle(self, kayit_id, degerler, satir_index):
+        arka_plan = "#222226" if satir_index % 2 == 0 else "#2a2a30"
+        satir_cerceve = ctk.CTkFrame(self, fg_color=arka_plan, corner_radius=0)
+        satir_cerceve.pack(fill="x")
+
+        # En yüksek satır sayısına göre dinamik satır yüksekliği hesapla
+        sarilmis_metinler = []
+        maks_satir = 1
+        for idx, deger in enumerate(degerler):
+            _, _, sarma_karakteri, _ = self.sutunlar[idx]
+            metin = str(deger or "-")
+            if sarma_karakteri and len(metin) > sarma_karakteri:
+                metin = "\n".join(textwrap.wrap(metin, width=sarma_karakteri))
+            sarilmis_metinler.append(metin)
+            maks_satir = max(maks_satir, metin.count("\n") + 1)
+
+        satir_yuksekligi = max(36, maks_satir * 20 + 14)
+
+        def secim_yap(event=None):
+            if self.secili_satir_cercevesi and self.secili_satir_cercevesi.winfo_exists():
+                eski_renk = self.secili_satir_cercevesi._varsayilan_renk
+                self.secili_satir_cercevesi.configure(fg_color=eski_renk)
+            self.secili_id = kayit_id
+            self.secili_satir_cercevesi = satir_cerceve
+            satir_cerceve.configure(fg_color="#1e3a5f")
+
+        def cift_tikla(event=None):
+            secim_yap()
+            if self.cift_tikla_callback:
+                self.cift_tikla_callback(kayit_id)
+
+        satir_cerceve._varsayilan_renk = arka_plan
+        satir_cerceve.bind("<Button-1>", secim_yap)
+        satir_cerceve.bind("<Double-Button-1>", cift_tikla)
+
+        for idx, metin in enumerate(sarilmis_metinler):
+            _, genislik, _, hiza = self.sutunlar[idx]
+            hucre = ctk.CTkFrame(satir_cerceve, width=genislik, height=satir_yuksekligi, fg_color="transparent", corner_radius=0)
+            hucre.pack(side="left", fill="y")
+            hucre.pack_propagate(False)
+
+            lbl = ctk.CTkLabel(
+                hucre, text=metin, font=ctk.CTkFont(size=12),
+                text_color="#e4e4e7", anchor=hiza, justify="left"
+            )
+            lbl.pack(fill="both", expand=True, padx=8, pady=4)
+
+            hucre.bind("<Button-1>", secim_yap)
+            hucre.bind("<Double-Button-1>", cift_tikla)
+            lbl.bind("<Button-1>", secim_yap)
+            lbl.bind("<Double-Button-1>", cift_tikla)
+
+            # Sütun arası dikey çizgi
+            if idx < len(self.sutunlar) - 1:
+                ctk.CTkFrame(satir_cerceve, width=1, fg_color="#3f3f46", corner_radius=0).pack(side="left", fill="y")
+
+        # Satır altı yatay ayırıcı çizgi
+        ctk.CTkFrame(self, height=1, fg_color="#3f3f46", corner_radius=0).pack(fill="x")
+
 
 class EmlakCRMApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         db.init_db()
         threading.Thread(target=api_server.start_api, daemon=True).start()
-        tablo_stili_uygula()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
-        self.geometry("1320x800")
+        self.geometry("1380x820")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -181,7 +246,7 @@ class EmlakCRMApp(ctk.CTk):
                     command=lambda url=i['ilan_url']: webbrowser.open(url)
                 ).pack(side="right")
 
-    # ---------------- EKRAN 2: MÜŞTERİLER (TABLO GÖRÜNÜMÜ) ----------------
+    # ---------------- EKRAN 2: MÜŞTERİLER (IZGARA TABLO) ----------------
     def ekran_musteriler(self):
         self.ekrani_temizle()
         ctk.CTkLabel(
@@ -259,50 +324,37 @@ class EmlakCRMApp(ctk.CTk):
             command=self.secili_musteriyi_sil
         ).pack(side="right")
 
-        tablo_cerceve = ctk.CTkFrame(self.main_frame)
-        tablo_cerceve.pack(fill="both", expand=True, padx=20, pady=(0, 15))
+        sutunlar = [
+            ("ID", 45, None, "center"),
+            ("Ad Soyad", 145, 20, "w"),
+            ("Telefon", 115, None, "center"),
+            ("İşlem", 70, None, "center"),
+            ("Tip", 65, None, "center"),
+            ("Oda", 60, None, "center"),
+            ("m² Aralığı", 95, None, "center"),
+            ("Kat", 90, 12, "w"),
+            ("İl / İlçe / Mahalle", 175, 24, "w"),
+            ("Bütçe (TL)", 150, 22, "w"),
+            ("Notlar", 130, 18, "w")
+        ]
+        self.musteri_tablo = IzgaraTablo(self.main_frame, sutunlar=sutunlar)
+        self.musteri_tablo.pack(fill="both", expand=True, padx=20, pady=(0, 15))
 
-        sutunlar = ("id", "ad_soyad", "telefon", "islem", "tip", "oda", "m2_aralik", "kat", "konum", "butce")
-        self.musteri_tree = ttk.Treeview(tablo_cerceve, columns=sutunlar, show="headings", style="CRM.Treeview")
-
-        basliklar = {
-            "id": ("ID", 45),
-            "ad_soyad": ("Ad Soyad", 150),
-            "telefon": ("Telefon", 115),
-            "islem": ("İşlem", 75),
-            "tip": ("Tip", 75),
-            "oda": ("Oda", 65),
-            "m2_aralik": ("m² Aralığı", 95),
-            "kat": ("Kat", 90),
-            "konum": ("İl / İlçe / Mahalle", 190),
-            "butce": ("Bütçe (TL)", 170)
-        }
-        for col, (text, width) in basliklar.items():
-            self.musteri_tree.heading(col, text=text)
-            self.musteri_tree.column(col, width=width, anchor="center" if col in ("id", "islem", "tip", "oda") else "w")
-
-        scrollbar = ttk.Scrollbar(tablo_cerceve, orient="vertical", command=self.musteri_tree.yview)
-        self.musteri_tree.configure(yscrollcommand=scrollbar.set)
-        self.musteri_tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-
-        for m in db.tum_musterileri_getir():
+        for idx, m in enumerate(db.tum_musterileri_getir()):
             konum = f"{m['il']} / {m['ilce']} / {m['mahalle']}".strip(" /")
             butce = f"{m['min_fiyat']:,.0f} - {m['max_fiyat']:,.0f} TL"
             m2_str = f"{int(m['min_m2'])} - {int(m['max_m2'])} m²"
-            self.musteri_tree.insert("", "end", values=(
+            self.musteri_tablo.satir_ekle(m['id'], [
                 m['id'], f"{m['isim']} {m['soyisim']}", m['telefon'],
                 m['islem_turu'], m['emlak_tipi'], m['oda_sayisi'],
-                m2_str, m['istenen_kat'], konum, butce
-            ))
+                m2_str, m['istenen_kat'], konum, butce, m['notlar']
+            ], idx)
 
     def secili_musteriyi_sil(self):
-        secili = self.musteri_tree.selection()
-        if not secili:
-            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz müşteriyi seçin.")
+        if not self.musteri_tablo.secili_id:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz müşteri satırına tıklayın.")
             return
-        mid = self.musteri_tree.item(secili[0])['values'][0]
-        db.musteri_sil(mid)
+        db.musteri_sil(self.musteri_tablo.secili_id)
         self.ekran_musteriler()
 
     def musteri_kaydet_aksiyon(self):
@@ -332,7 +384,7 @@ class EmlakCRMApp(ctk.CTk):
         except ValueError:
             messagebox.showerror("Hata", "Lütfen m² ve Fiyat alanlarına sadece sayı girin.")
 
-    # ---------------- EKRAN 3: İLAN HAVUZU (TABLO GÖRÜNÜMÜ) ----------------
+    # ---------------- EKRAN 3: İLAN HAVUZU (IZGARA TABLO) ----------------
     def ekran_ilanlar(self):
         self.ekrani_temizle()
         ust_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
@@ -400,7 +452,7 @@ class EmlakCRMApp(ctk.CTk):
         tablo_ust.pack(fill="x", padx=20, pady=(15, 5))
 
         ctk.CTkLabel(
-            tablo_ust, text="Sistemdeki İlan Havuzu (Linki açmak için satıra çift tıklayın)",
+            tablo_ust, text="Sistemdeki İlan Havuzu (Satıra tıklayıp seçin, açmak için çift tıklayın)",
             font=ctk.CTkFont(size=16, weight="bold")
         ).pack(side="left")
 
@@ -415,59 +467,44 @@ class EmlakCRMApp(ctk.CTk):
             command=self.secili_ilani_ac
         ).pack(side="right")
 
-        tablo_cerceve = ctk.CTkFrame(self.main_frame)
-        tablo_cerceve.pack(fill="both", expand=True, padx=20, pady=(0, 15))
-
-        sutunlar = ("id", "kaynak", "baslik", "islem", "tip", "oda", "m2", "kat", "konum", "fiyat")
-        self.ilan_tree = ttk.Treeview(tablo_cerceve, columns=sutunlar, show="headings", style="CRM.Treeview")
-
-        basliklar = {
-            "id": ("ID", 40),
-            "kaynak": ("Kaynak", 130),
-            "baslik": ("İlan Başlığı", 260),
-            "islem": ("İşlem", 65),
-            "tip": ("Tip", 65),
-            "oda": ("Oda", 55),
-            "m2": ("m²", 60),
-            "kat": ("Kat", 95),
-            "konum": ("İl / İlçe / Mahalle", 180),
-            "fiyat": ("Fiyat", 115)
-        }
-        for col, (text, width) in basliklar.items():
-            self.ilan_tree.heading(col, text=text)
-            self.ilan_tree.column(col, width=width, anchor="center" if col in ("id", "islem", "tip", "oda", "m2") else "w")
-
-        scrollbar = ttk.Scrollbar(tablo_cerceve, orient="vertical", command=self.ilan_tree.yview)
-        self.ilan_tree.configure(yscrollcommand=scrollbar.set)
-        self.ilan_tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+        sutunlar = [
+            ("ID", 45, None, "center"),
+            ("Kaynak", 130, 18, "w"),
+            ("İlan Başlığı", 290, 38, "w"),
+            ("İşlem", 65, None, "center"),
+            ("Tip", 65, None, "center"),
+            ("Oda", 55, None, "center"),
+            ("m²", 65, None, "center"),
+            ("Kat", 85, 11, "center"),
+            ("İl / İlçe / Mahalle", 190, 24, "w"),
+            ("Fiyat", 120, None, "e")
+        ]
+        self.ilan_tablo = IzgaraTablo(self.main_frame, sutunlar=sutunlar)
+        self.ilan_tablo.pack(fill="both", expand=True, padx=20, pady=(0, 15))
 
         self.ilan_urlleri = {}
-        for i in db.tum_ilanlari_getir():
+        for idx, i in enumerate(db.tum_ilanlari_getir()):
             konum = f"{i['il']} / {i['ilce']} / {i['mahalle']}".strip(" /")
-            self.ilan_tree.insert("", "end", values=(
+            self.ilan_tablo.satir_ekle(i['id'], [
                 i['id'], i['kaynak'], i['baslik'],
                 i['islem_turu'], i['emlak_tipi'], i['oda_sayisi'],
                 f"{int(i['m2'])} m²", i['kat'], konum, f"{i['fiyat']:,.0f} TL"
-            ))
-            self.ilan_urlleri[str(i['id'])] = i['ilan_url']
+            ], idx)
+            self.ilan_urlleri[i['id']] = i['ilan_url']
 
-        self.ilan_tree.bind("<Double-1>", lambda e: self.secili_ilani_ac())
+        self.ilan_tablo.cift_tikla_callback = lambda iid: self.secili_ilani_ac()
 
     def secili_ilani_sil(self):
-        secili = self.ilan_tree.selection()
-        if not secili:
-            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz ilanı seçin.")
+        if not self.ilan_tablo.secili_id:
+            messagebox.showwarning("Seçim Yok", "Lütfen tablodan silmek istediğiniz ilan satırına tıklayın.")
             return
-        iid = self.ilan_tree.item(secili[0])['values'][0]
-        db.ilan_sil(iid)
+        db.ilan_sil(self.ilan_tablo.secili_id)
         self.ekran_ilanlar()
 
     def secili_ilani_ac(self):
-        secili = self.ilan_tree.selection()
-        if not secili:
+        iid = self.ilan_tablo.secili_id
+        if not iid:
             return
-        iid = str(self.ilan_tree.item(secili[0])['values'][0])
         url = self.ilan_urlleri.get(iid)
         if url:
             webbrowser.open(url)
