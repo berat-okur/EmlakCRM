@@ -1,3 +1,5 @@
+import threading
+import api_server
 ﻿import re
 import urllib.parse
 import webbrowser
@@ -111,6 +113,7 @@ class EmlakCRMApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         db.init_db()
+        threading.Thread(target=api_server.start_api, daemon=True).start()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
         self.geometry("1240x780")

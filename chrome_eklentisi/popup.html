@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { width: 320px; font-family: Arial, sans-serif; background: #1e1e2e; color: #fff; padding: 15px; }
+    h3 { margin: 0 0 12px 0; color: #4ea8de; font-size: 16px; text-align: center; }
+    button { width: 100%; padding: 10px; background: #1f8b4c; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px; margin-bottom: 8px; }
+    button:hover { background: #166938; }
+    #listeAlani { max-height: 240px; overflow-y: auto; margin-top: 8px; text-align: left; }
+    .ilan-item { background: #2b2d42; padding: 8px; border-radius: 5px; margin-bottom: 6px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .ilan-bilgi { flex: 1; }
+    .aktar-btn { width: auto; padding: 5px 8px; margin: 0; font-size: 11px; background: #4ea8de; color: #000; }
+    #durum { margin-top: 8px; font-size: 12px; color: #ccc; text-align: center; }
+  </style>
+</head>
+<body>
+  <h3>OKUR EMLAK CRM</h3>
+  <button id="tekIlanBtn">Bu İlan Sayfasını CRM'e Aktar</button>
+  <button id="listeOkuBtn" style="background: #d9822b; color: #000;">Sayfadaki Liste İlanlarını Göster</button>
+  <div id="durum">İlan detay veya arama listesi sayfasındayken seçin.</div>
+  <div id="listeAlani"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
