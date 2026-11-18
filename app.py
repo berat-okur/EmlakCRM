@@ -139,6 +139,19 @@ class EmlakCRMApp(ctk.CTk):
         threading.Thread(target=api_server.start_api, daemon=True).start()
 
         self.title("Okur Emlak CRM & Otomatik Portföy Eşleştirici")
+        try:
+            import os, sys, ctypes
+            if sys.platform.startswith("win"):
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("okuremlak.crm.uygulama.1")
+                if os.path.exists("okur_emlak_crm.ico"):
+                    self.iconbitmap("okur_emlak_crm.ico")
+            elif os.path.exists("logo.jpg"):
+                from PIL import Image, ImageTk
+                self._ikon_img = ImageTk.PhotoImage(Image.open("logo.jpg"))
+                self.wm_iconphoto(True, self._ikon_img)
+        except Exception:
+            pass
+
         self.geometry("1440x860")
 
         self.grid_columnconfigure(1, weight=1)
