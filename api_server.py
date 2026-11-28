@@ -56,6 +56,11 @@ def api_ilan_ekle():
 def start_api():
     app.run(host='127.0.0.1', port=8765, debug=False, use_reloader=False)
 
+def baslat_arka_plan():
+    # app.py bu fonksiyonu cagirir: API'yi arayuzu kilitlemeden arka planda baslatir.
+    import threading
+    threading.Thread(target=start_api, daemon=True).start()
+
 if __name__ == '__main__':
     db.init_db()
     start_api()

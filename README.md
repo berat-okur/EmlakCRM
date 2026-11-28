@@ -35,6 +35,9 @@ A cross-platform desktop CRM for real estate agents. It manages listings and cus
 - Tracks loan eligibility, title deed type, elevator and parking requirements.
 - Lifecycle statuses: `Active`, `Called`, `Appointment`, `Shown`, `Deposit`, `Passive`.
 
+### 🗺️ Configurable regions
+- Cities, districts and neighborhoods are defined in `config.py`, so the app can be adapted to any area.
+
 ### 🏢 Listing pool
 - Stores gross / net m², floor and total floors, building age, title deed, loan eligibility, elevator, parking and the original listing link.
 - Double-click a listing to open it in the browser.
@@ -65,7 +68,9 @@ A cross-platform desktop CRM for real estate agents. It manages listings and cus
 | File | Role |
 |---|---|
 | `app.py` | Desktop UI (CustomTkinter) and screen navigation |
-| `database.py` | SQLite layer and matching engine |
+| `ui_components.py` | Reusable widgets: fast data grid, multi-select picker, WhatsApp draft window |
+| `config.py` | Regions and neighborhoods, option lists, WhatsApp message template |
+| `database.py` | SQLite layer (WAL mode, indexes) and matching engine |
 | `api_server.py` | Local Flask API used by the extension |
 | `chrome_eklentisi/` | Chrome extension (Manifest V3) |
 | `baslat.sh` | Linux launcher |
