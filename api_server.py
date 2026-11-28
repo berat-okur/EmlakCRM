@@ -3,12 +3,10 @@ import database as db
 
 app = Flask(__name__)
 
-@app.after_request
-def add_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
-    response.headers['Access-Control-Allow-Methods'] = 'POST, GET, OPTIONS'
-    return response
+# Guvenlik notu: Burada bilerek CORS izni ('Access-Control-Allow-Origin: *') verilmiyor.
+# Chrome eklentisi, manifest.json'daki host_permissions sayesinde bu API'ye CORS izni
+# olmadan istek atabilir. '*' izni olsaydi, tarayicida acilan herhangi bir web sitesi
+# 127.0.0.1:8765 adresine istek atip CRM veritabanina sahte ilan ekleyebilirdi.
 
 @app.route('/api/ilan-ekle', methods=['POST', 'OPTIONS'])
 def api_ilan_ekle():
@@ -50,11 +48,18 @@ def api_ilan_ekle():
         }
         db.ilan_ekle(veri)
         return jsonify({'status': 'success', 'message': 'Tum ilan detaylari CRM veritabanina eklendi!'}), 200
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+    except Exception:
+        # Hata ayrintisi istemciye degil, sadece sunucu loguna yazilir.
+        app.logger.exception('Ilan eklenirken hata olustu')
+        return jsonify({'status': 'error', 'message': 'Ilan eklenirken sunucu hatasi olustu'}), 500
 
 def start_api():
     app.run(host='127.0.0.1', port=8765, debug=False, use_reloader=False)
+
+def baslat_arka_plan():
+    # app.py bu fonksiyonu cagirir: API'yi arayuzu kilitlemeden arka planda baslatir.
+    import threading
+    threading.Thread(target=start_api, daemon=True).start()
 
 if __name__ == '__main__':
     db.init_db()
