@@ -1,3 +1,24 @@
-﻿venv/
+﻿# Python
+venv/
 __pycache__/
+*.pyc
+
+# Veritabani (gercek musteri verisi icerir, asla repoya eklenmemeli)
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Gizli ayarlar
+.env
+
+# Syncthing
+.stfolder/
+.stversions/
+*.sync-conflict-*
+
+# Isletim sistemi
+.DS_Store
+Thumbs.db
