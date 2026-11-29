@@ -13,6 +13,14 @@ A cross-platform desktop CRM for real estate agents. It manages listings and cus
 ![Matches screen](docs/matches.png)
 -->
 
+## 🤖 Also available as an AI agent skill
+
+The matching engine is published on the **Agensi** marketplace as a standalone AI agent skill:
+**[Real Estate Client Listing Matcher](https://www.agensi.io/skills/real-estate-client-listing-matcher)**.
+It matches buyers and renters to listings, scores each listing from 40 to 100 and explains every score. It works with English or Turkish data.
+
+[![Agensi](https://img.shields.io/badge/Agensi-Real%20Estate%20Client%20Listing%20Matcher-00b894?style=for-the-badge)](https://www.agensi.io/skills/real-estate-client-listing-matcher)
+
 ## ✨ Features
 
 ### 🧠 Smart matching engine
